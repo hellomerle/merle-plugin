@@ -41,6 +41,7 @@ import { basename, dirname, isAbsolute, join, relative, resolve } from 'node:pat
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 import {
+  applyFaceId,
   canonical,
   checkFolder,
   config,
@@ -55,6 +56,7 @@ import {
   LOG as RUNNER_LOG,
   repoFor,
   signedBy,
+  signedFor,
   signingRequired,
 } from '../runner/merle-runner.mjs';
 
@@ -126,6 +128,8 @@ const SETTINGS = HOOK_SETTINGS;
 const SESSIONS = join(HOME, 'sessions');
 /** Signed notes' nonces: a store of their own, apart from the runner's jobs, each taken once under its lock. */
 export const noteNonces = nonceStore(join(HOME, 'notes-nonces.json'));
+/** Allows from Merle for a permission prompt, each taken once (R-221). */
+export const allowNonces = nonceStore(join(HOME, 'allow-nonces.json'));
 /** Everything a note holds, and nothing else: a key Merle adds is refused, never ignored. */
 const NOTE_KEYS = new Set([
   'v',
@@ -1074,6 +1078,250 @@ async function signing(on) {
  */
 const insideAgent = (input) => typeof input?.agent_id === 'string' && input.agent_id.length > 0;
 
+// --- Permission prompts to Today (R-221; the founder, 25 Nov 2026, card c-94c46ac114495810). ---
+/** At most this many characters of a prompt leave, scrubbed; a call longer than that is never allowed from Merle. */
+export const PROMPT_MAX = 2000;
+/** How long the hook waits for the person before the machine asks, inside its 130-second timeout in hooks.json. */
+const PROMPT_WAIT_MS = ((n) => (Number.isSafeInteger(n) && n > 0 && n <= 120_000 ? n : 120_000))(
+  Number(process.env.MERLE_PROMPT_WAIT_MS),
+);
+const PROMPT_ID = () =>
+  `p-${[...randomBytes(12)].map((b) => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join('')}`;
+const keysSorted = (o) =>
+  JSON.stringify(o, (_k, v) =>
+    v && typeof v === 'object' && !Array.isArray(v)
+      ? Object.fromEntries(
+          Object.keys(v)
+            .sort()
+            .map((k) => [k, v[k]]),
+        )
+      : v,
+  );
+/** The exact call, as bytes an answer is bound to: the tool and its whole input, keys sorted. */
+export const promptHash = (tool, input) =>
+  createHash('sha256')
+    .update(keysSorted({ tool_input: input ?? null, tool_name: tool }))
+    .digest('hex');
+const str = (v) => (typeof v === 'string' ? v : v === undefined || v === null ? '' : JSON.stringify(v));
+/**
+ * What the person reads on Today: a command as it is, an edit as its file and what changes, anything else as its tool
+ * and input. Scrubbed as session reading scrubs (names, numbers, emails, tokens), then cut to PROMPT_MAX; `whole` says
+ * whether nothing was cut, since an allow is only for words shown whole.
+ */
+export function promptWords(tool, input, scrubber, cwd = '') {
+  const i = input && typeof input === 'object' ? input : {};
+  // A file as it reads inside the session's folder, never the folders above it (they can hold a person's name).
+  // A path outside the folder shows only its name: then what's shown isn't what runs, so the prompt counts as hidden
+  // and Allow once isn't offered (the automated review's further Medium 1).
+  let outside = false;
+  const at = (f) => {
+    const r = typeof f === 'string' && cwd && isAbsolute(f) ? relative(cwd, f) : str(f);
+    if (r && !r.startsWith('..') && !isAbsolute(r)) return r;
+    outside = true;
+    return `${basename(str(f))} (outside this folder)`;
+  };
+  const lines = (t, mark) =>
+    str(t)
+      .split('\n')
+      .map((l) => `${mark} ${l}`)
+      .join('\n');
+  // Every key shows, flags too (a sandbox turned off, replace_all): the person signs only text that is exactly what
+  // runs. A key this display doesn't know is never shown half: the prompt counts as hidden, so Allow once isn't offered.
+  const KNOWN = {
+    Bash: ['command', 'description', 'timeout', 'run_in_background', 'dangerouslyDisableSandbox'],
+    Edit: ['file_path', 'old_string', 'new_string', 'replace_all'],
+    MultiEdit: ['file_path', 'edits'],
+    Write: ['file_path', 'content'],
+  };
+  const MAIN = {
+    Bash: ['command'],
+    Edit: ['file_path', 'old_string', 'new_string'],
+    MultiEdit: ['file_path', 'edits'],
+    Write: ['file_path', 'content'],
+  };
+  const EDIT_KEYS = ['old_string', 'new_string', 'replace_all'];
+  const known = KNOWN[tool];
+  let unknown =
+    !!known &&
+    (Object.keys(i).some((k) => !known.includes(k)) ||
+      (tool === 'MultiEdit' &&
+        (!Array.isArray(i.edits) ||
+          i.edits.some(
+            (e) => !e || typeof e !== 'object' || Object.keys(e).some((k) => !EDIT_KEYS.includes(k)),
+          ))));
+  const flags = (o, skip) =>
+    Object.keys(o)
+      .filter((k) => !skip.includes(k))
+      .sort()
+      .map((k) => `${k}: ${JSON.stringify(o[k])}`);
+  const body =
+    tool === 'Bash'
+      ? str(i.command)
+      : tool === 'Edit'
+        ? `${at(i.file_path)}\n${lines(i.old_string, '-')}\n${lines(i.new_string, '+')}`
+        : tool === 'MultiEdit'
+          ? [
+              at(i.file_path),
+              ...(Array.isArray(i.edits) ? i.edits : []).map((e) =>
+                [
+                  lines(e?.old_string, '-'),
+                  lines(e?.new_string, '+'),
+                  ...flags(e ?? {}, ['old_string', 'new_string']),
+                ].join('\n'),
+              ),
+            ].join('\n')
+          : tool === 'Write'
+            ? `${at(i.file_path)}\n${lines(i.content, '+')}`
+            : `${tool} ${keysSorted(i)}`;
+  const extra = known ? flags(i, MAIN[tool]).filter((l) => known.includes(l.slice(0, l.indexOf(':')))) : [];
+  const raw = [body, ...extra].join('\n');
+  const s = scrubber();
+  const file = tool === 'Edit' || tool === 'MultiEdit' || tool === 'Write';
+  // A file's path inside the folder stays as it is (a scrubber reads its parts as ids); everything else is scrubbed.
+  // Control characters become spaces, and format characters (bidi, zero-width) a visible mark: either counts as hidden.
+  const clean = raw
+    .split('\n')
+    .map((l, n) => (file && n === 0 ? l : s.plain(s.text(l))))
+    .join('\n')
+    .replace(/[^\P{Cc}\n\t]/gu, ' ')
+    .replace(/\p{Cf}/gu, '\u2423');
+  const whole = clean.length <= PROMPT_MAX;
+  // Only printable ASCII, new lines and tabs are shown whole: anything else (right-to-left, combining marks,
+  // look-alikes, ignorable characters) can read as something it isn't, so no Allow once (the further Medium 2).
+  if (clean !== raw || outside || /[^\x20-\x7e\n\t]/.test(raw)) unknown = true;
+  return { words: whole ? clean : clean.slice(0, PROMPT_MAX), whole, hidden: unknown };
+}
+const ALLOW_KEYS = ['expires', 'id', 'input', 'nonce', 'runner', 'session', 'type', 'v', 'words'];
+/**
+ * Why an allow from Merle doesn't answer this call, or null when it does: the pinned passkey's signature, or Merle's
+ * pinned key where this computer doesn't require Face ID (signedFor, domain 'allow'), over exactly this prompt, this
+ * session and this computer, the exact input's hash and the words that were shown, still fresh, and never used before.
+ * Anything else: the machine asks.
+ */
+export function allowRefusal(got, want, pin, now = Date.now()) {
+  if (typeof got?.canonical !== 'string' || !got.assertion) return 'unsigned';
+  let o;
+  try {
+    o = JSON.parse(got.canonical);
+  } catch {
+    return 'shape';
+  }
+  if (!o || Object.keys(o).sort().join() !== ALLOW_KEYS.join()) return 'keys';
+  if (o.v !== 1 || o.type !== 'allow') return 'type';
+  if (o.id !== want.id || o.session !== want.session || o.runner !== pin.runner) return 'another prompt';
+  if (o.input !== want.hash) return 'another input';
+  if (o.words !== createHash('sha256').update(want.words).digest('hex')) return 'other words';
+  if (!(typeof o.expires === 'number' && o.expires > now && o.expires <= now + 15 * 60_000)) return 'expired';
+  if (typeof o.nonce !== 'string' || !/^[A-Za-z0-9_-]{16,}$/.test(o.nonce)) return 'nonce';
+  // The passkey's Face ID or Touch ID; or, while this computer doesn't require it, Merle's pinned key (Face ID optional).
+  const why = signedFor('allow', got.canonical, got.assertion, pin);
+  if (why) return why;
+  try {
+    if (!allowNonces.take(o.nonce, o.expires, now)) return 'replayed';
+  } catch {
+    return 'nonce store';
+  }
+  return null;
+}
+/**
+ * PermissionRequest: the prompt goes to Merle, scrubbed, and the person who paired this computer answers it on Today.
+ * Allow once only signed over exactly this call (allowRefusal: their passkey, or Merle's pinned key where Face ID
+ * isn't required); Deny as it comes. Nothing
+ * else, and no answer in time, decides nothing: Claude Code asks on the machine, as before. It never changes the call
+ * or the rules: an answer carries no changed input and no new permission rule.
+ */
+async function permission(input) {
+  const pin = ready(input);
+  if (!pin || unhookedHere(input)) return 0;
+  const tool = typeof input.tool_name === 'string' ? input.tool_name.slice(0, 64) : '';
+  if (!/^[A-Za-z0-9_.:-]{1,64}$/.test(tool)) return 0;
+  // The scrubber ships with the plugin, not with the downloaded hook (Codex and Cursor have no PermissionRequest):
+  // without it nothing leaves, and the machine asks.
+  const scrub = await import('../runner/scrub.mjs').catch(() => null);
+  if (!scrub?.scrubber) return 0;
+  const { words, whole, hidden } = promptWords(tool, input.tool_input, scrub.scrubber, input.cwd);
+  const want = {
+    id: PROMPT_ID(),
+    session: input.session_id,
+    hash: promptHash(tool, input.tool_input),
+    words,
+  };
+  let id;
+  try {
+    const r = await api(pin, '/v1/runner/hook/prompt', {
+      method: 'POST',
+      body: JSON.stringify({
+        session: want.session,
+        id: want.id,
+        tool,
+        words,
+        hash: want.hash,
+        whole,
+        hidden,
+      }),
+    });
+    // Only this run's own prompt: its id is a fresh random one this hook made, and an Allow is signed over it. An id
+    // Merle hands back that isn't ours (an older prompt whose Allow it already holds) is no answer: the machine asks
+    // (#675's review).
+    id = r?.id === want.id ? want.id : null;
+  } catch {
+    return 0;
+  }
+  if (!id) return 0;
+  const until = Date.now() + PROMPT_WAIT_MS;
+  const decide = (decision) =>
+    process.stdout.write(
+      `${JSON.stringify({ hookSpecificOutput: { hookEventName: 'PermissionRequest', decision } })}\n`,
+    );
+  while (Date.now() < until) {
+    let got;
+    try {
+      const left = Math.max(1, Math.min(25, Math.floor((until - Date.now()) / 1000)));
+      got = await api(
+        pin,
+        `/v1/runner/hook/prompt/${encodeURIComponent(id)}?wait=${left}`,
+        {},
+        (left + 10) * 1000,
+      );
+    } catch {
+      break;
+    }
+    if (got?.state === 'denied') {
+      decide({ behavior: 'deny', message: 'Denied in Merle by the person who paired this computer.' });
+      return 0;
+    }
+    // The pin as it is now, never as it was when the prompt began: Face ID may have gone on, or the pairing gone, since
+    // (the third read's 1). None, or unreadable: nothing decided, and the machine asks.
+    let now;
+    try {
+      now = kept();
+    } catch {
+      break;
+    }
+    if (!now) break;
+    // Face ID turned on, said with the answer: taken here at once, as the runner would (Face ID optional).
+    if (got?.faceId && typeof got.faceId === 'object' && applyFaceId(got.faceId, now)) now = kept();
+    if (!now) break;
+    if (got?.state === 'allowed') {
+      // Never for words cut short: the person saw only part of the call.
+      // Nor for hidden words: what the person read isn't exactly what runs.
+      const why = !whole ? 'not shown whole' : hidden ? 'hidden' : allowRefusal(got, want, now);
+      if (!why) {
+        decide({ behavior: 'allow' });
+        return 0;
+      }
+      break;
+    }
+    if (got?.state !== 'waiting') break;
+  }
+  // Nobody answered here in time, or an answer that isn't for this call: Merle takes the card off, and the machine asks.
+  await api(pin, `/v1/runner/hook/prompt/${encodeURIComponent(id)}/gone`, {
+    method: 'POST',
+    body: '{}',
+  }).catch(() => {});
+  return 0;
+}
+
 async function main([cmd, arg]) {
   // Nothing from a folder someone else could change (merle-runner.mjs checkFolder): such a hook does nothing at all.
   try {
@@ -1105,6 +1353,8 @@ async function main([cmd, arg]) {
     }
     case 'waiting':
       return waiting(readInput());
+    case 'permission':
+      return permission(readInput());
     case 'unhook':
     case 'hookup':
       return hook(cmd, arg ?? '');

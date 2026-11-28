@@ -253,7 +253,7 @@ export function refusal(job, a, pin, { now, seen, repos }) {
   if (typeof job.nonce !== 'string' || !/^[A-Za-z0-9_-]{16,}$/.test(job.nonce)) return 'nonce';
   if ('note' in job && !noteOk(job.note)) return 'note';
   if ('after' in job && !(typeof job.after === 'string' && JOB_ID.test(job.after))) return 'after';
-  const unsigned = signedBy('job', canonical(job), a, pin);
+  const unsigned = jobSignedBy(canonical(job), a, pin);
   if (unsigned) return unsigned;
   const fresh =
     job.created <= now + 60_000 &&
@@ -268,6 +268,49 @@ export function refusal(job, a, pin, { now, seen, repos }) {
   if (!MODES.includes(job.mode) || !MODES.includes(repo.mode)) return 'mode';
   return null;
 }
+
+/**
+ * Whether Merle's server key signed exactly these bytes as this kind of thing (`merle-<domain>\0<bytes>`, ES256, DER):
+ * the key this computer pinned at pairing (Face ID optional; the founder, 25 Nov 2026, card c-d09e47d6d1c47fec).
+ */
+export function serverSigned(domain, bytes, a, key) {
+  try {
+    return checkSig(
+      'sha256',
+      Buffer.from(`merle-${domain}\0${bytes}`),
+      // Web Crypto's own form (r and s, 64 bytes): what the Worker's ECDSA gives.
+      {
+        key: createPublicKey({ key: b64(key.publicKey), format: 'der', type: 'spki' }),
+        dsaEncoding: 'ieee-p1363',
+      },
+      b64(a.sig),
+    );
+  } catch {
+    return false;
+  }
+}
+/**
+ * Why a job isn't signed for this computer, or null. The pinned passkey's Face ID or Touch ID always counts. Merle's
+ * server key (`{ kid, sig }`) counts only while this computer's pin says Face ID isn't required (`requireFaceId`), and
+ * only the key it pinned: a server that wants more must ask the person's passkey, which it doesn't have.
+ */
+export function signedFor(domain, bytes, a, pin) {
+  if (a && typeof a === 'object' && typeof a.kid === 'string') {
+    if (!SERVER_KINDS.includes(domain)) return 'domain';
+    const k = pin?.serverKey;
+    if (!k || k.kid !== a.kid || typeof k.publicKey !== 'string') return 'key';
+    if (pin.requireFaceId === true) return 'face id';
+    return typeof a.sig === 'string' && serverSigned(domain, bytes, a, k) ? null : 'signature';
+  }
+  return signedBy(domain, bytes, a, pin);
+}
+/**
+ * The kinds Merle's key may sign, each its own label in what's signed: a Start, a restart for a message (#677), an
+ * Allow once (R-221). Every one is checked by signedFor alone (#677's review, condition 1); nothing else takes a key's.
+ */
+export const SERVER_KINDS = ['job', 'restart', 'allow'];
+/** A job's: signedFor under 'job'. */
+export const jobSignedBy = (bytes, a, pin) => signedFor('job', bytes, a, pin);
 
 /** Everything a stop holds, and nothing else. */
 const STOP_KEYS = new Set(['v', 'type', 'id', 'runner', 'job', 'created', 'expires', 'nonce']);
@@ -375,7 +418,19 @@ export function restartRefusal(r, a, pin, { now, mine, seen, repos }) {
 export const READING_WORDS = 3;
 /** Each version this copy knows, and the domain its ask is signed under. */
 export const READING_DOMAINS = new Map([[3, 'reading-on-3']]);
-const DOMAINS = ['job', 'note', 'signing-off', 'stop', 'restart', 'reading-on', ...READING_DOMAINS.values()];
+// 'allow': Allow once on a permission prompt from Merle (R-221, session-hook.mjs allowRefusal).
+// 'face-id-off': the person's Face ID or Touch ID turning Face ID off for this computer's work (Face ID optional).
+const DOMAINS = [
+  'job',
+  'note',
+  'signing-off',
+  'stop',
+  'restart',
+  'reading-on',
+  'allow',
+  'face-id-off',
+  ...READING_DOMAINS.values(),
+];
 /** The domain a reading-on ask is signed under: its words' own; the plain one when it names none; null when unknown here. */
 const readingDomain = (o) => (o?.words === undefined ? 'reading-on' : (READING_DOMAINS.get(o.words) ?? null));
 /** The WebAuthn challenge for a job or a note: SHA-256 of "merle-<domain>", a zero byte, then its exact bytes. */
@@ -800,7 +855,9 @@ export const keep = (v) => {
  * Merle, docs/runner.md §1; not built, it waits on the founder's card) would keep no key, and this runner never takes a
  * job without one: it asks Merle for none and refuses any it is handed.
  */
-export const takesJobs = (pin) => !!pin?.publicKey && (pin.kind ?? 'passkey') === 'passkey';
+export const takesJobs = (pin) =>
+  (!!pin?.publicKey || typeof pin?.serverKey?.publicKey === 'string') &&
+  ['passkey', 'server'].includes(pin.kind ?? 'passkey');
 
 // --- Settings: the allow-list, on this Mac only. ---
 /**
@@ -829,7 +886,8 @@ export const hookSettings = () => {
 export const signingRequired = () => {
   if (hookSettings().requireSigned) return true;
   const k = kept();
-  return k?.requireSigned === true || (!!k && !takesJobs(k));
+  // Face ID required for this computer's work: notes and stops need it too (#676's independent read, M3).
+  return k?.requireSigned === true || k?.requireFaceId === true || (!!k && !takesJobs(k));
 };
 
 // --- Session reading (docs/sessions.md, Session reading): off unless the person who paired this Mac turned it on here.
@@ -1951,7 +2009,10 @@ export async function pair(answer = ask, say = console.log, expect = null) {
   if (expect !== null && expect !== undefined && !want)
     throw Error('That isn’t a passkey’s fingerprint: 32 letters and digits, as Merle shows it in fours.');
   const start = await (
-    await api('/v1/runner/pair', { method: 'POST', body: JSON.stringify({ name: hostname().slice(0, 80) }) })
+    await api('/v1/runner/pair', {
+      method: 'POST',
+      body: JSON.stringify({ name: hostname().slice(0, 80), v: 8, ...(want ? { passkey: true } : {}) }),
+    })
   ).json();
   if (!start.code) throw Error('Merle didn’t give a pairing code.');
   say(
@@ -1968,6 +2029,62 @@ export async function pair(answer = ask, say = console.log, expect = null) {
       .catch((err) => (err?.name === 'TimeoutError' ? {} : Promise.reject(err)));
     if (r.status !== 'paired') continue;
     if (!r.token) throw Error(`This pairing was already picked up. Pair again: ${me()} pair`);
+    const site = new URL(MERLE);
+    // Merle's server key (Face ID optional): pinned here from its own key, and only if that matches its fingerprint.
+    const sk = r.serverKey;
+    const server =
+      sk &&
+      typeof sk.publicKey === 'string' &&
+      typeof sk.kid === 'string' &&
+      /^[A-Za-z0-9_-]{1,40}$/.test(sk.kid)
+        ? { kid: sk.kid, publicKey: sk.publicKey, fingerprint: fingerprintOf(sk.publicKey) }
+        : null;
+    // Both come from Merle: this catches only a Merle that contradicts itself. --expect is the check that isn't Merle's.
+    if (server && server.fingerprint !== sk.fingerprint)
+      throw Error(
+        'The key Merle sent doesn’t match the fingerprint it gave for it. Not paired. Nothing was kept.',
+      );
+    // Paired by sign-in alone, with no passkey: Merle's server key is what this computer trusts, and nothing is typed.
+    if (typeof r.publicKey !== 'string') {
+      if (!server) throw Error('Merle sent no key to pin. Not paired. Nothing was kept.');
+      // --expect names a passkey: Merle's own key never stands in for it (the read's H2).
+      if (want) throw Error('Merle sent no passkey, and --expect names one. Not paired. Nothing was kept.');
+      // Never silently (#676's independent read, M2): which workspace, and who entered the code, and a y here. A code
+      // someone phished from you would move this computer to their workspace.
+      // Which workspace, as its full Merle address, and who entered the code, as their full sign-in email, both from
+      // Merle's records (the reviews): in the phishing case that's the attacker's own address, plain to see. A slug
+      // is first-come, not unforgeable, so the person reads the whole address. Either missing: nothing is paired.
+      const slug =
+        typeof r.workspaceSlug === 'string' && /^[a-z0-9][a-z0-9-]{0,62}$/.test(r.workspaceSlug)
+          ? r.workspaceSlug
+          : '';
+      const by =
+        typeof r.pairedBy === 'string' && /^[^@\s\p{Cc}]+@[^@\s\p{Cc}]+$/u.test(r.pairedBy) ? r.pairedBy : '';
+      if (!slug || !by)
+        throw Error(
+          'Merle didn’t say which workspace, or who entered the code. Not paired. Nothing was kept.',
+        );
+      say(
+        `\nWorkspace: ${new URL(`/w/${slug}`, site).href}\nCode entered by: ${printable(by).slice(0, 120)}\n`,
+      );
+      if ((await answer('Is that your workspace, and did you enter the code? Type y to pair: ')) !== 'y') {
+        say('Not paired. Nothing was kept.');
+        return false;
+      }
+      keep({
+        runner: start.id,
+        token: r.token,
+        serverKey: server,
+        // As Merle says (#676's independent read, L7): on, this computer can't start work until paired with a passkey.
+        requireFaceId: r.requireFaceId !== false,
+        origin: site.origin,
+        rpId: site.hostname,
+        kind: 'server',
+      });
+      log({ event: 'paired', runner: start.id, server: server.fingerprint });
+      say(`Paired. Allow a repo next: ${me()} allow <folder> --product <product id>`);
+      return true;
+    }
     const mine = fingerprintOf(r.publicKey);
     if (r.fingerprint !== mine)
       throw Error(
@@ -1988,7 +2105,6 @@ export async function pair(answer = ask, say = console.log, expect = null) {
       );
       return false;
     }
-    const site = new URL(MERLE);
     keep({
       runner: start.id,
       token: r.token,
@@ -1998,6 +2114,8 @@ export async function pair(answer = ask, say = console.log, expect = null) {
       origin: site.origin,
       rpId: site.hostname,
       kind: 'passkey',
+      // Paired with --expect: Face ID stays required whatever Merle says; only the passkey's signed off lifts it.
+      ...(server ? { serverKey: server, requireFaceId: want ? true : r.requireFaceId !== false } : {}),
     });
     log({ event: 'paired', runner: start.id, fingerprint: mine, ...(want ? { expected: true } : {}) });
     say(`Paired. Allow a repo next: ${me()} allow <folder> --product <product id>`);
@@ -2293,11 +2411,6 @@ const WALK_MAX = 200_000;
  * in the repo's settings or the user's), or files it copies in (.worktreeinclude). Anything it can't read counts as yes.
  */
 /**
- * Whether a link in the commit points at something in the tree (never .git), read by its letters. The OS follows a
- * target part by part, so letters prove nothing once a part is another link or a `..` comes after one: those are
- * refused, as is a target that is itself a link (the review's Medium). One doc linked to another beside it passes.
- */
-/**
  * A link named as a config or agent file must land on something the run can't write either: a name on the run-time
  * deny list (namedLater: the run-later configs and agents' files), never inside a dependency folder. One agent file
  * linked to another passes. A plain target (`docs/guide.md`, `cfg`, `tools/hooks`), or a dot one only the push would
@@ -2310,6 +2423,11 @@ const sameKind = (from, to) =>
     !String(to)
       .split('/')
       .some((x) => DEPS.includes(x.toLowerCase())));
+/**
+ * Whether a link in the commit points at something in the tree (never .git), read by its letters. The OS follows a
+ * target part by part, so letters prove nothing once a part is another link or a `..` comes after one: those are
+ * refused, as is a target that is itself a link (the review's Medium). One doc linked to another beside it passes.
+ */
 const inTree = (at, target, paths, links) => {
   if (!target || target.length > 1024 || target.startsWith('/') || /[\0\\]/.test(target)) return false;
   if (target.split('/').slice(1).includes('..')) return false;
@@ -3337,9 +3455,66 @@ const stillOk = (job) => {
   return { repo };
 };
 
+const faceIdNonces = nonceStore(join(HOME, 'face-id-nonces.json'));
+const FACE_ID_KEYS = ['expires', 'nonce', 'runners', 'type', 'v', 'workspace'];
+/**
+ * Whether this computer requires Face ID or Touch ID to start work (Face ID optional; the founder, 25 Nov 2026, card
+ * c-d09e47d6d1c47fec). Turned on by Merle's word alone: that only asks for more. Turned off only with the pinned
+ * passkey's signature over the computers it names (this one among them) and a fresh nonce, once: a breached Merle can't
+ * turn it off. One Face ID covers every computer the same passkey pinned. Returns whether the pin changed.
+ */
+export function applyFaceId(f, pin, now = Date.now()) {
+  // The highest expiry of a statement seen (#676's independent read, L5): an off signed before a later on never lands.
+  const seen = typeof pin.faceIdAt === 'number' ? pin.faceIdAt : 0;
+  if (f.on === true) {
+    const at = Number.isSafeInteger(f.at) && f.at > seen ? f.at : seen;
+    if (pin.requireFaceId === true && at === seen) return false;
+    // Read again right before the write: a pairing or an off kept a moment ago is never written over.
+    const cur = kept();
+    if (!cur || cur.runner !== pin.runner) return false;
+    keep({ ...cur, requireFaceId: true, faceIdAt: at });
+    log({ event: 'face id on' });
+    return true;
+  }
+  if (f.on !== false || pin.requireFaceId !== true || !pin.publicKey) return false;
+  let o;
+  try {
+    o = JSON.parse(f.canonical);
+  } catch {
+    return false;
+  }
+  const ok =
+    o &&
+    Object.keys(o).sort().join() === FACE_ID_KEYS.join() &&
+    o.v === 1 &&
+    o.type === 'face-id-off' &&
+    typeof o.workspace === 'string' &&
+    Array.isArray(o.runners) &&
+    o.runners.length <= 50 &&
+    o.runners.includes(pin.runner) &&
+    typeof o.expires === 'number' &&
+    o.expires > now &&
+    o.expires > seen &&
+    o.expires <= now + 15 * 60_000 &&
+    typeof o.nonce === 'string' &&
+    /^[A-Za-z0-9_-]{16,}$/.test(o.nonce) &&
+    !signedBy('face-id-off', f.canonical, f.assertion, pin);
+  if (!ok) return false;
+  try {
+    if (!faceIdNonces.take(o.nonce, o.expires, now)) return false;
+  } catch {
+    return false;
+  }
+  const cur = kept();
+  if (!cur || cur.runner !== pin.runner) return false;
+  keep({ ...cur, requireFaceId: false, faceIdAt: o.expires });
+  log({ event: 'face id off' });
+  return true;
+}
+
 /** One look for jobs: each is checked, logged here and in Merle, and started or refused. */
 export async function once(now = Date.now(), wait = 25) {
-  const pin = kept();
+  let pin = kept();
   if (!pin) throw Error(`${Here} isn’t paired. Pair it: ${me()} pair`);
   const c = config();
   // Only as many as there's room for: the rest stay queued on Merle, never dropped. Paused or full, it asks for none,
@@ -3350,7 +3525,7 @@ export async function once(now = Date.now(), wait = 25) {
   const products = [...new Set(c.repos.map((r) => r.product))].join(',');
   const got = await (
     await api(
-      `/v1/runner/jobs?wait=${wait}&limit=${room}&v=7&products=${encodeURIComponent(products)}&helpers=${readingOn(pin) ? (readingHelpers(pin) ? READING_WORDS : 0) : ''}${SELF ? `&runner=${SELF}` : ''}`,
+      `/v1/runner/jobs?wait=${wait}&limit=${room}&v=8&products=${encodeURIComponent(products)}&helpers=${readingOn(pin) ? (readingHelpers(pin) ? READING_WORDS : 0) : ''}${SELF ? `&runner=${SELF}` : ''}`,
       {
         // Its wait and a full minute more: Merle marks a stop or a job delivered before it answers, so a look given up
         // too soon could lose one. A reply lost on the way (the connection or the Worker gone) still can, as before.
@@ -3375,6 +3550,9 @@ export async function once(now = Date.now(), wait = 25) {
     });
     if (still) await tellOff();
   }
+  // Face ID for this computer's work, as Merle hands it out (Face ID optional): on at once, off only signed.
+  // Read again once changed: jobs in this same answer are checked against the pin as it is now (the read's H1).
+  if (got?.faceId && typeof got.faceId === 'object' && applyFaceId(got.faceId, pin, now)) pin = kept() ?? pin;
   const jobs = Array.isArray(got?.jobs) ? got.jobs : [];
   const done = [];
   if (Array.isArray(got?.stops) && got.stops.length) await stops(got.stops, pin, now);
