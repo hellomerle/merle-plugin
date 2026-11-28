@@ -42,7 +42,17 @@ import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } fr
 import { createInterface } from 'node:readline/promises';
 import { fileURLToPath } from 'node:url';
 
-export const MERLE = process.env.MERLE_URL ?? 'https://app.hellomerle.com';
+// Each setting under either name, Rhesa's or Merle's as it was until 28 Nov 2026: one set both ways that disagrees stops
+// here, before anything is read, so a harness's MERLE_* never loses to a RHESA_* left in the shell.
+for (const k of Object.keys(process.env)) {
+  const old = process.env[`MERLE_${k.slice(6)}`];
+  if (k.startsWith('RHESA_') && old !== undefined && old !== process.env[k]) {
+    process.stderr.write(`${k} and MERLE_${k.slice(6)} disagree. Set one of them.\n`);
+    process.exit(1);
+  }
+}
+
+export const MERLE = process.env.RHESA_URL ?? process.env.MERLE_URL ?? 'https://app.hellomerle.com';
 /**
  * Where it keeps its folder and its logs on this system. A Mac: ~/Library/Application Support/Merle and
  * ~/Library/Logs/Merle, as always. Anywhere else (Linux, a container): ~/.local/state/merle, XDG's own state folder,
@@ -65,7 +75,7 @@ export function placesOf(platform = process.platform, _env = process.env, home =
 /** "this Mac" on a Mac, and "this computer" anywhere else (a server, a container), in what it prints. */
 const HERE = process.platform === 'darwin' ? 'this Mac' : 'this computer';
 const Here = process.platform === 'darwin' ? 'This Mac' : 'This computer';
-export const HOME = process.env.MERLE_RUNNER_HOME ?? placesOf().home;
+export const HOME = process.env.RHESA_RUNNER_HOME ?? process.env.MERLE_RUNNER_HOME ?? placesOf().home;
 const CONFIG = join(HOME, 'runner.json');
 /** Two folders are one when their real paths are, as this Mac's disk compares them (no case on darwin). */
 const same = (a, b) => {
@@ -97,18 +107,20 @@ const REAL_LOGS = placesOf().logs;
  *   MERLE_RUNNER_TOKEN_FILE unset) with another folder or another Merle. A file the env names is that env's own.
  */
 export function homeRefusal(env = process.env, keychain = false) {
-  const asked = env.MERLE_RUNNER_HOME;
+  const asked = env.RHESA_RUNNER_HOME ?? env.MERLE_RUNNER_HOME;
   if (asked !== undefined && !same(asked, HOME)) return 'it was loaded for another folder';
-  const prod = PROD_URLS.includes(MERLE) && (env.MERLE_URL === undefined || env.MERLE_URL === MERLE);
+  const prod =
+    PROD_URLS.includes(MERLE) &&
+    ((env.RHESA_URL ?? env.MERLE_URL) === undefined || (env.RHESA_URL ?? env.MERLE_URL) === MERLE);
   const real = same(HOME, REAL_HOME);
   if (real && !prod) return `${HERE}’s own folder is for ${PROD_HOSTS} only`;
   if (!real && (same(dirname(LOG), REAL_LOGS) || same(dirname(READING_LOG), REAL_LOGS)))
     return 'another folder needs a log of its own';
   // A named file inside this computer's own folder, as its links really lead, is its own pairing: hellomerle.com alone.
-  const named = env.MERLE_RUNNER_TOKEN_FILE;
+  const named = env.RHESA_RUNNER_TOKEN_FILE ?? env.MERLE_RUNNER_TOKEN_FILE;
   if (keychain && named && !prod && inside(named, REAL_HOME))
     return `the pairing in ${HERE}’s own folder is for ${PROD_HOSTS} only`;
-  if (keychain && !env.MERLE_KEYCHAIN_FILE && !named && (!real || !prod))
+  if (keychain && !(env.RHESA_KEYCHAIN_FILE ?? env.MERLE_KEYCHAIN_FILE) && !named && (!real || !prod))
     return `the pairing in the Keychain, the Secret Service or its own file is for ${HERE}’s own folder only`;
   return null;
 }
@@ -141,8 +153,9 @@ const JOBS = join(HOME, 'jobs.json');
 const NONCES = join(HOME, 'nonces.json');
 /** Twelve hours to start, and a few minutes for a clock that runs a little apart. */
 const MARGIN_MS = 5 * 60_000;
-export const LOG = process.env.MERLE_RUNNER_LOG ?? join(REAL_LOGS, 'runner.jsonl');
-const CLAUDE = process.env.MERLE_CLAUDE ?? 'claude';
+export const LOG =
+  process.env.RHESA_RUNNER_LOG ?? process.env.MERLE_RUNNER_LOG ?? join(REAL_LOGS, 'runner.jsonl');
+const CLAUDE = process.env.RHESA_CLAUDE ?? process.env.MERLE_CLAUDE ?? 'claude';
 const AGENT = 'com.hellomerle.runner';
 /** Twelve hours to start: a job approved before the lid closes still runs when it opens. */
 export const START_MS = 12 * 3_600_000;
@@ -605,13 +618,15 @@ const onPath = (cmd) =>
  * there is one to talk to (its `secret-tool` and a session bus), or a 0600 file in its own folder.
  */
 export function storeOf(platform = process.platform, env = process.env, cfg = {}, home = HOME, has = onPath) {
-  if (env.MERLE_KEYCHAIN_FILE) return { kind: 'test', path: env.MERLE_KEYCHAIN_FILE };
-  if (env.MERLE_RUNNER_TOKEN_FILE) return { kind: 'file', path: env.MERLE_RUNNER_TOKEN_FILE, mounted: true };
+  if (env.RHESA_KEYCHAIN_FILE ?? env.MERLE_KEYCHAIN_FILE)
+    return { kind: 'test', path: env.RHESA_KEYCHAIN_FILE ?? env.MERLE_KEYCHAIN_FILE };
+  if (env.RHESA_RUNNER_TOKEN_FILE ?? env.MERLE_RUNNER_TOKEN_FILE)
+    return { kind: 'file', path: env.RHESA_RUNNER_TOKEN_FILE ?? env.MERLE_RUNNER_TOKEN_FILE, mounted: true };
   if (platform === 'darwin') return { kind: 'keychain' };
   const chosen = SECRETS.includes(cfg?.secrets)
     ? cfg.secrets
-    : SECRETS.includes(env.MERLE_RUNNER_SECRETS)
-      ? env.MERLE_RUNNER_SECRETS
+    : SECRETS.includes(env.RHESA_RUNNER_SECRETS ?? env.MERLE_RUNNER_SECRETS)
+      ? (env.RHESA_RUNNER_SECRETS ?? env.MERLE_RUNNER_SECRETS)
       : has('secret-tool') && env.DBUS_SESSION_BUS_ADDRESS
         ? 'secret-service'
         : 'file';
@@ -895,7 +910,8 @@ export const signingRequired = () => {
 export const READING = join(HOME, 'reading.json');
 /** What each session last sent, and from where in its record: `reading/<session id>.json` and `.last`. */
 export const READ_DIR = join(HOME, 'reading');
-export const READING_LOG = process.env.MERLE_READING_LOG ?? join(dirname(LOG), 'reading.jsonl');
+export const READING_LOG =
+  process.env.RHESA_READING_LOG ?? process.env.MERLE_READING_LOG ?? join(dirname(LOG), 'reading.jsonl');
 const readingNonces = nonceStore(join(HOME, 'reading-nonces.json'));
 const readingFile = () => {
   try {
@@ -1484,7 +1500,7 @@ export const fingerprintOf = (spki) =>
 
 /** How long a call to Merle may take unless it says otherwise: well inside the minute a handed-out pause waits on. */
 const API_MS = ((n) => (Number.isSafeInteger(n) && n > 0 && n <= 600_000 ? n : 15_000))(
-  Number(process.env.MERLE_API_MS),
+  Number(process.env.RHESA_API_MS ?? process.env.MERLE_API_MS),
 );
 const api = async (path, init = {}) => {
   const k = kept();
@@ -3044,7 +3060,9 @@ export function runSettings(
       `${home}/.aws/**`,
       `${home}/.netrc`,
       `${realish(HOME)}/**`,
-      ...(process.env.MERLE_KEYCHAIN_FILE ? [realish(process.env.MERLE_KEYCHAIN_FILE)] : []),
+      ...((process.env.RHESA_KEYCHAIN_FILE ?? process.env.MERLE_KEYCHAIN_FILE)
+        ? [realish(process.env.RHESA_KEYCHAIN_FILE ?? process.env.MERLE_KEYCHAIN_FILE)]
+        : []),
       '/**/.env*',
       '/**/.dev.*',
     ];
@@ -3415,7 +3433,8 @@ async function stops(list, pin, now) {
  * anywhere else, the run is refused, never started without it.
  */
 export const confirmed = (job, repo, platform = process.platform) => {
-  if (!repo?.confirm || process.env.MERLE_RUNNER_NO_DIALOG) return true;
+  if (!repo?.confirm || (process.env.RHESA_RUNNER_NO_DIALOG ?? process.env.MERLE_RUNNER_NO_DIALOG))
+    return true;
   if (platform !== 'darwin') return false;
   // The mode it will really run in, after this computer's cap (#669's security read).
   const text = `Merle asks to start ${job.ref} in ${repo.remote} (${capOf(job.mode, repo.mode)}).\n\n${taskOf(job.ref, job)}`;
@@ -3609,7 +3628,7 @@ export async function once(now = Date.now(), wait = 25) {
   return done;
 }
 
-const GH = process.env.MERLE_GH || 'gh';
+const GH = (process.env.RHESA_GH ?? process.env.MERLE_GH) || 'gh';
 /**
  * The files git finds a worktree's repo through, as one sum: its gitfile and its folder's commondir and gitdir. A run
  * that pointed them elsewhere (at a config of its own) gets nothing pushed (openPull; the review's High).
@@ -4158,7 +4177,7 @@ export function serviceOf(
 ) {
   if (
     container ||
-    env.MERLE_RUNNER_CONTAINER === '1' ||
+    (env.RHESA_RUNNER_CONTAINER ?? env.MERLE_RUNNER_CONTAINER) === '1' ||
     exists('/.dockerenv') ||
     exists('/run/.containerenv')
   )

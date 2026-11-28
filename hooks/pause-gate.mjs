@@ -32,6 +32,23 @@ import { homedir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+// Each setting under either name, Rhesa's or Merle's as it was until 28 Nov 2026: one set both ways that disagrees stops
+// here, before anything is read, so a harness's MERLE_* never loses to a RHESA_* left in the shell. Run as the gate, it
+// refuses the tool, as a pause would: exit 1 would only be a warning, and the tool would run. Imported (the runner,
+// session-hook.mjs), it leaves the stop to the file that imported it.
+const asGate = !!process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+for (const k of Object.keys(process.env)) {
+  const old = process.env[`MERLE_${k.slice(6)}`];
+  if (k.startsWith('RHESA_') && old !== undefined && old !== process.env[k]) {
+    const why = `${k} and MERLE_${k.slice(6)} disagree. Set one of them.`;
+    if (!asGate) break;
+    const deny = { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: why };
+    process.stdout.write(`${JSON.stringify({ hookSpecificOutput: deny })}\n`);
+    process.stderr.write(`${why}\n`);
+    process.exit(2);
+  }
+}
+
 /**
  * The runner's folder and logs on this system, as merle-runner.mjs placesOf has them (a test holds them equal): a Mac's
  * ~/Library, else ~/.local/state/merle (fixed, never $XDG_STATE_HOME). Its own copy, so this hook imports nothing but
@@ -48,8 +65,9 @@ export function placesOf(platform = process.platform, _env = process.env, home =
     logs: join(home, '.local', 'state', 'merle', 'logs'),
   };
 }
-export const HOME = process.env.MERLE_RUNNER_HOME ?? placesOf().home;
-export const LOG = process.env.MERLE_RUNNER_LOG ?? join(placesOf().logs, 'runner.jsonl');
+export const HOME = process.env.RHESA_RUNNER_HOME ?? process.env.MERLE_RUNNER_HOME ?? placesOf().home;
+export const LOG =
+  process.env.RHESA_RUNNER_LOG ?? process.env.MERLE_RUNNER_LOG ?? join(placesOf().logs, 'runner.jsonl');
 const SESSION_ID = /^[A-Za-z0-9-]{8,64}$/;
 
 /**
@@ -159,7 +177,11 @@ function main() {
   const first = !agent ? firstRefusal(session, null) : held === agent ? firstRefusal(session, agent) : false;
   try {
     // A folder of a test's own never writes this Mac's own log (the P0 of 22 Nov): its line needs a log of its own.
-    if (process.env.MERLE_RUNNER_HOME !== undefined && process.env.MERLE_RUNNER_LOG === undefined) throw 0;
+    if (
+      (process.env.RHESA_RUNNER_HOME ?? process.env.MERLE_RUNNER_HOME) !== undefined &&
+      (process.env.RHESA_RUNNER_LOG ?? process.env.MERLE_RUNNER_LOG) === undefined
+    )
+      throw 0;
     mkdirSync(dirname(LOG), { recursive: true });
     const tool = String(input.tool_name ?? '')
       .replace(/[^\w.:-]/g, '')

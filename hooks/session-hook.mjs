@@ -60,7 +60,18 @@ import {
   signingRequired,
 } from '../runner/merle-runner.mjs';
 
-const NOTES_LOG = process.env.MERLE_NOTES_LOG ?? join(dirname(RUNNER_LOG), 'notes.jsonl');
+// Each setting under either name, Rhesa's or Merle's as it was until 28 Nov 2026: one set both ways that disagrees stops
+// here, before anything is read, so a harness's MERLE_* never loses to a RHESA_* left in the shell.
+for (const k of Object.keys(process.env)) {
+  const old = process.env[`MERLE_${k.slice(6)}`];
+  if (k.startsWith('RHESA_') && old !== undefined && old !== process.env[k]) {
+    process.stderr.write(`${k} and MERLE_${k.slice(6)} disagree. Set one of them.\n`);
+    process.exit(1);
+  }
+}
+
+const NOTES_LOG =
+  process.env.RHESA_NOTES_LOG ?? process.env.MERLE_NOTES_LOG ?? join(dirname(RUNNER_LOG), 'notes.jsonl');
 /** This plugin's own version, from the plugin.json beside these hooks: Merle shows "Update Merle on that Mac" by it. */
 const PLUGIN_VERSION = (() => {
   try {
@@ -150,13 +161,17 @@ const NOTE_KEYS = new Set([
 /** A teammate's row key (event.mjs subOf): a note naming one goes to that teammate's own hooks and no other. */
 const AGENT_KEY = /^sub-[0-9a-f]{8}$/;
 /** Seconds Merle holds one look open; the waiting hook looks again at once after. */
-const WAIT = Math.max(1, Math.min(25, Number(process.env.MERLE_HOOK_WAIT) || 25));
+const WAIT = Math.max(
+  1,
+  Math.min(25, Number(process.env.RHESA_HOOK_WAIT ?? process.env.MERLE_HOOK_WAIT) || 25),
+);
 /**
  * The waiter's socket (Merle's wakes.ts): a keep-alive Merle's edge answers without waking anything, and how often the
  * waiter checks, on the Mac alone, that it's still the session's and still allowed. Seconds, for tests.
  */
-const PING_MS = Math.max(1, Number(process.env.MERLE_HOOK_PING) || 300) * 1000;
-const CHECK_MS = Math.max(1, Number(process.env.MERLE_HOOK_CHECK) || 30) * 1000;
+const PING_MS = Math.max(1, Number(process.env.RHESA_HOOK_PING ?? process.env.MERLE_HOOK_PING) || 300) * 1000;
+const CHECK_MS =
+  Math.max(1, Number(process.env.RHESA_HOOK_CHECK ?? process.env.MERLE_HOOK_CHECK) || 30) * 1000;
 /** A note waits a day for a sleeping Mac (sessions.ts NOTE_MS), plus a few minutes for clocks apart. */
 const NOTE_MS = 24 * 3_600_000;
 const MARGIN_MS = 5 * 60_000;
@@ -185,7 +200,9 @@ export function hostOf(platform = process.platform, env = process.env, has = exi
   if (platform === 'darwin') return 'mac';
   if (platform === 'win32') return 'windows';
   if (platform !== 'linux') return null;
-  return env.MERLE_CONTAINER === '1' || has('/.dockerenv') || has('/run/.containerenv')
+  return (env.RHESA_CONTAINER ?? env.MERLE_CONTAINER) === '1' ||
+    has('/.dockerenv') ||
+    has('/run/.containerenv')
     ? 'container'
     : 'linux';
 }
@@ -811,7 +828,8 @@ async function agentNote(input) {
  * Null when one that opened closes: the caller opens it again.
  */
 async function sleepOnSocket(pin, input, still, mine) {
-  if (typeof WebSocket !== 'function' || process.env.MERLE_HOOK_POLL === '1') return undefined;
+  if (typeof WebSocket !== 'function' || (process.env.RHESA_HOOK_POLL ?? process.env.MERLE_HOOK_POLL) === '1')
+    return undefined;
   const url = `${pin.origin.replace(/^http/, 'ws')}/v1/runner/hook/wake?session=${encodeURIComponent(input.session_id)}`;
   let ws;
   try {
@@ -1083,7 +1101,7 @@ const insideAgent = (input) => typeof input?.agent_id === 'string' && input.agen
 export const PROMPT_MAX = 2000;
 /** How long the hook waits for the person before the machine asks, inside its 130-second timeout in hooks.json. */
 const PROMPT_WAIT_MS = ((n) => (Number.isSafeInteger(n) && n > 0 && n <= 120_000 ? n : 120_000))(
-  Number(process.env.MERLE_PROMPT_WAIT_MS),
+  Number(process.env.RHESA_PROMPT_WAIT_MS ?? process.env.MERLE_PROMPT_WAIT_MS),
 );
 const PROMPT_ID = () =>
   `p-${[...randomBytes(12)].map((b) => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join('')}`;

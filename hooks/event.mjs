@@ -35,6 +35,16 @@ import { fileURLToPath } from 'node:url';
 import { settings } from '../runner/reading.mjs';
 import { scrubber } from '../runner/scrub.mjs';
 
+// Each setting under either name, Rhesa's or Merle's as it was until 28 Nov 2026: one set both ways that disagrees stops
+// here, before anything is read, so a harness's MERLE_* never loses to a RHESA_* left in the shell.
+for (const k of Object.keys(process.env)) {
+  const old = process.env[`MERLE_${k.slice(6)}`];
+  if (k.startsWith('RHESA_') && old !== undefined && old !== process.env[k]) {
+    process.stderr.write(`${k} and MERLE_${k.slice(6)} disagree. Set one of them.\n`);
+    process.exit(1);
+  }
+}
+
 /**
  * The runner's folder and logs on this system, as merle-runner.mjs placesOf has them (a test holds them equal): a Mac's
  * ~/Library, else ~/.local/state/merle (fixed, never $XDG_STATE_HOME). Its own copy, so this hook imports nothing but
@@ -51,7 +61,7 @@ export function placesOf(platform = process.platform, _env = process.env, home =
     logs: join(home, '.local', 'state', 'merle', 'logs'),
   };
 }
-const HOME = process.env.MERLE_RUNNER_HOME ?? placesOf().home;
+const HOME = process.env.RHESA_RUNNER_HOME ?? process.env.MERLE_RUNNER_HOME ?? placesOf().home;
 /** Merle's own app hosts, as merle-runner.mjs PROD_URLS: hellomerle.com's, and rhesa.app's during the move. */
 export const PROD_URLS = ['https://app.hellomerle.com', 'https://app.rhesa.app'];
 /**
@@ -59,9 +69,9 @@ export const PROD_URLS = ['https://app.hellomerle.com', 'https://app.rhesa.app']
  * own writes nothing (the P0 of 22 Nov; merle-runner.mjs homeRefusal).
  */
 const OFF =
-  process.env.MERLE_RUNNER_HOME === undefined &&
-  process.env.MERLE_URL !== undefined &&
-  !PROD_URLS.includes(process.env.MERLE_URL);
+  (process.env.RHESA_RUNNER_HOME ?? process.env.MERLE_RUNNER_HOME) === undefined &&
+  (process.env.RHESA_URL ?? process.env.MERLE_URL) !== undefined &&
+  !PROD_URLS.includes(process.env.RHESA_URL ?? process.env.MERLE_URL);
 export const SPOOL = join(HOME, 'spool');
 export const SPOOL_FILE = join(SPOOL, 'events.jsonl');
 /** A marker the runner watches: send now, not at the next look (waiting at the Mac, a session ending, a failure). */

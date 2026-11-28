@@ -37,13 +37,25 @@ import { READ_DIR, readingLeftOut, readingLog, readingSince, tellOff } from '../
 import { entriesOf, extract, render } from '../runner/reading.mjs';
 import { allowedSince, api, ready, unhookedHere } from './session-hook.mjs';
 
+// Each setting under either name, Rhesa's or Merle's as it was until 28 Nov 2026: one set both ways that disagrees stops
+// here, before anything is read, so a harness's MERLE_* never loses to a RHESA_* left in the shell.
+for (const k of Object.keys(process.env)) {
+  const old = process.env[`MERLE_${k.slice(6)}`];
+  if (k.startsWith('RHESA_') && old !== undefined && old !== process.env[k]) {
+    process.stderr.write(`${k} and MERLE_${k.slice(6)} disagree. Set one of them.\n`);
+    process.exit(1);
+  }
+}
+
 /** At most one send per session in this long; a send Merle didn't take waits as long. */
 export const EVERY_MS = 2 * 60_000;
 /** Merle doesn't take reading at all (it answered 404): look again in an hour, or once reading is signed afresh. */
 const CLOSED_MS = 60 * 60_000;
 /** A turn's new lines are read up to this many bytes at once; the rest waits for the next turn. */
 export const READ_MAX =
-  Number(process.env.MERLE_READ_MAX) > 0 ? Number(process.env.MERLE_READ_MAX) : 4 * 1024 * 1024;
+  Number(process.env.RHESA_READ_MAX ?? process.env.MERLE_READ_MAX) > 0
+    ? Number(process.env.RHESA_READ_MAX ?? process.env.MERLE_READ_MAX)
+    : 4 * 1024 * 1024;
 const SESSION_ID = /^[A-Za-z0-9-]{8,64}$/;
 /** How long a send waits for Merle: longer than Merle waits for its model (reading.ts READ_MS). */
 export const READ_WAIT_MS = 20_000;
