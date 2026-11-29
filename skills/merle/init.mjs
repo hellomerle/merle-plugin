@@ -793,8 +793,8 @@ export function plan(root, d, o) {
   // 4. merle.yml: only what Rhesa can't find on its own, each line saying where it came from.
   const gh = d.github;
   const y = [
-    '# Rhesa reads this from your default branch. Only what it can’t find on its own; the back office',
-    `# shows each setting as "from merle.yml". ${DOCS}#merle-yml`,
+    '# Rhesa reads this from your default branch. Only what it can’t find on its own; a line it can’t use',
+    `# shows as a Setup line in Rhesa’s side menu. ${DOCS}#merle-yml`,
     `product: ${o.product}`,
     ...(name
       ? [`name: ${JSON.stringify(name)}${d.app?.name && !o.name ? `  # from ${d.app.name.source}` : ''}`]
@@ -804,7 +804,7 @@ export function plan(root, d, o) {
           '# bugs: you  # you to see bugs first, github to file them straight. Anyone can send a message, so choose.',
           `repo: ${gh.repo}  # from ${gh.source}`,
         ]
-      : ['# bugs come to you in the back office: no GitHub repo was found']),
+      : ['# bugs come to you in Rhesa: no GitHub repo was found']),
     '# reply-time: Usually within a day  # shown to customers after they send',
     '# masks: [.account-email]  # more to blur in pictures and recordings (not applied yet); form fields always are',
     ...(gh ? ['# linear: { team: ENG }  # file issues in Linear instead'] : []),
@@ -991,7 +991,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.ar
       keepMessage(
         root,
         'Tell Rhesa when a deploy reaches production',
-        `Rhesa asks customers if a fix works once it's live. This line tells it the deployed commit, and it can't fail the deploy.\n\nIt needs the MERLE_DEPLOY_TOKEN secret where the deploy runs: in Rhesa, Settings, the product, Deploys.\n\nChanged: ${wrote.join(', ')}`,
+        `Rhesa asks customers if a fix works once it's live. This line tells it the deployed commit, and it can't fail the deploy.\n\nIt needs the MERLE_DEPLOY_TOKEN secret where the deploy runs: in Rhesa, Settings → the product → More → Deploys.\n\nChanged: ${wrote.join(', ')}`,
       );
       console.log(JSON.stringify({ ...shown, wrote }, null, 2));
     } else console.log(JSON.stringify(shown, null, 2));

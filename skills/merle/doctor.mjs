@@ -126,7 +126,7 @@ export async function doctor(o, f = fetch) {
         : {
             ok: false,
             what: `A signed-in customer’s token is refused (${me?.status ?? 'no answer'})`,
-            fix: 'The back office says why under Setup. Usually the secret or the provider’s issuer and audience.',
+            fix: 'Rhesa says why in a Setup line in its side menu. Usually the secret or the provider’s issuer and audience.',
           },
     );
   }

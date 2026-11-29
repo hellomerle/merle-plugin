@@ -112,7 +112,7 @@ nobody can answer, stop and say what's missing.
      `node ${CLAUDE_SKILL_DIR}/init.mjs commit`, naming only the files it wrote. It brings its own message. A no, or no answer, changes nothing.
    - Neither: say what `notes` says, and show the line for them to place.
 
-   Then tell them: in Rhesa, open Settings, the product, **Deploys**, make a token, and save it as a secret named
+   Then tell them: in Rhesa, open Settings → the product → More → **Deploys**, make a token, and save it as a secret named
    `MERLE_DEPLOY_TOKEN` where the deploy runs (the CI's secrets, or the shell that deploys). It goes nowhere else: never in
    a file, a commit or this chat. Until it's set, the line says Rhesa didn't hear and the deploy carries on.
 
@@ -154,7 +154,8 @@ Give this repo's agent the product's requests over MCP. The token never goes in 
 1. **Add it.** From the top of the repo, run `node ${CLAUDE_SKILL_DIR}/connect.mjs`. It prints one word.
    - `connected`: it was already there. Go to step 2.
    - `added`: it used `MERLE_TOKEN` from the environment. Go to step 2.
-   - `needs-token`: tell the person: in Rhesa, open **Settings**, the product, **Coding agents**, and make a token. Rhesa
+   - `needs-token`: tell the person: in Rhesa, open **Settings** → the product → **More** → **A coding agent’s token, by hand**, and press
+     **Make a token**. Rhesa
      shows it once, inside a `claude mcp add` line. Only for an agent that deploys to production itself, tick **This token
      can also say a production deploy is live**; it gives the agent `report_deploy`. For any other agent, leave it. Paste that line into a separate terminal, in this folder. Don't paste
      it here or after a `!`, because everything in this chat is saved in the transcript. Say "done" when it's in. Stop here

@@ -35,7 +35,7 @@ your helpers' names and tasks, run this on that Mac, after updating the runner i
 node "$HOME/Library/Application Support/Merle/runner/merle-runner.mjs" reading on
 ```
 
-Reading itself goes on meanwhile. Rhesa's Sessions page says "Update Rhesa on that Mac" when a session's plugin is
+Reading itself goes on meanwhile. A session's page in Rhesa says "Update Rhesa on that machine." when its plugin is
 older than the published one.
 
 ## Add the feedback button
@@ -51,7 +51,7 @@ if the layout is JSX, and your Content-Security-Policy sources if you send one. 
 branch and shows you the diff.
 
 It pushes nothing. Read the commit, merge it and deploy. Rhesa takes messages only from the sites listed for your product,
-so check Setup has yours. After deploying, this checks the install and files nothing:
+so check Settings → your product → Your site and button lists yours. After deploying, this checks the install and files nothing:
 
 ```
 /merle doctor https://your-site.example
@@ -66,7 +66,7 @@ To add customers' names later, run `/merle init names`.
 Rhesa waits for the deploy, then asks customers if the fix works. `/merle init` finds your deploy command in
 `package.json`, a deploy script or a workflow, and offers to add one line after it. It changes nothing unless you say yes,
 and the line can't fail your deploy. Vercel and Netlify deploying from Git, and GitHub Actions environments, tell GitHub already, so
-it adds nothing there. A workflow gets the line only for runs your team starts: a push to the default branch or a tag, a release or a manual run. Save the token from Rhesa's Settings, under Deploys, as `MERLE_DEPLOY_TOKEN` where the deploy runs. For a repo that
+it adds nothing there. A workflow gets the line only for runs your team starts: a push to the default branch or a tag, a release or a manual run. Make the token in Rhesa, in Settings → your product → More → Deploys, and save it as `MERLE_DEPLOY_TOKEN` where the deploy runs. For a repo that
 has the feedback button already, run `/merle init deploy`.
 
 An agent that deploys can say so itself, with `report_deploy`, if its token may. The plugin also has a hook: after a Bash
@@ -97,9 +97,10 @@ change a setting.
 
 ## Notes from Rhesa to your running sessions
 
-On a Mac paired with Rhesa's runner (in Rhesa, Sessions, Pair your Mac; [install steps](https://rhesa.app/coding-agents#runner)), the plugin hooks up each Claude Code session in a folder you
-allowed with `merle-runner allow`. In Rhesa's Sessions page you then see each session's state and send it a note, or
-Approve its work, and the session picks the note up itself: at the end of its turn, or, if it's idle, a hook waiting in
+On a Mac paired with Rhesa's runner (in Rhesa, Agents, Pair a machine; [install steps](https://rhesa.app/coding-agents#runner)), the plugin hooks up each Claude Code session in a folder you
+allowed with the runner's `allow` command (`node "$HOME/Library/Application Support/Merle/runner/merle-runner.mjs" allow . --product <product id>`,
+in the repo's folder; the product id is the first line of the product's page in Rhesa's Settings). On Rhesa's Agents page you then see each
+session's state and send it a note, or Approve its work, and the session picks the note up itself: at the end of its turn, or, if it's idle, a hook waiting in
 the background wakes it. The hooks only dial out to Rhesa with the Mac's token from the Keychain; nothing listens on the
 Mac. A note reaches only the session it's addressed to, arrives labelled as the founder's word, and is logged in Rhesa
 and in `~/Library/Logs/Merle/notes.jsonl`. It can't approve a tool call: permission prompts still ask on the Mac.
