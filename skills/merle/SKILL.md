@@ -154,7 +154,7 @@ Give this repo's agent the product's requests over MCP. The token never goes in 
 1. **Add it.** From the top of the repo, run `node ${CLAUDE_SKILL_DIR}/connect.mjs`. It prints one word.
    - `connected`: it was already there. Go to step 2.
    - `added`: it used `MERLE_TOKEN` from the environment. Go to step 2.
-   - `needs-token`: tell the person: in Rhesa, open **Settings** → the product → **More** → **A coding agent’s token, by hand**, and press
+   - `needs-token`: tell the person: in Rhesa, open **Settings** → the product → **Coding agents** → **Make a token by hand**, and press
      **Make a token**. Rhesa
      shows it once, inside a `claude mcp add` line. Only for an agent that deploys to production itself, tick **This token
      can also say a production deploy is live**; it gives the agent `report_deploy`. For any other agent, leave it. Paste that line into a separate terminal, in this folder. Don't paste
