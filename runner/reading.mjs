@@ -6,9 +6,9 @@
  * length), the agent's own words, the words of its questions, plans and to-dos (code they quote left out), and each
  * tool's name with whether it failed. Dropped, and counted: every tool input and output, thinking, images,
  * attachments, system and hook entries, anything Claude Code itself puts in a turn (reminders, slash commands and their
- * output, an editor's selection), Merle's own notes coming back, subagents' entries (`isSidechain`), summaries of a
+ * output, an editor's selection), Rhesa's own notes coming back, subagents' entries (`isSidechain`), summaries of a
  * compacted session, entries from before reading was on or from a folder it doesn't read, and any entry or block this
- * file doesn't know. Then the same scrubber as Merle's (scrub.mjs, generated from Merle's own scrub.ts), a rule of its
+ * file doesn't know. Then the same scrubber as Rhesa's (scrub.mjs, generated from Rhesa's own scrub.ts), a rule of its
  * own for anything that looks like a setting with a value, and a cap.
  *
  * Turns whose shape it doesn't know send nothing: the session file isn't a published format, and a changed one must
@@ -34,8 +34,8 @@ const MACHINE_ANYWHERE =
   /<\/?(?:system-reminder|ide_selection|ide_opened_file|ide_diagnostics|command-[a-z]+|local-command-[a-z]+|bash-[a-z]+|task-notification|user-prompt-submit-hook|tool_use_error)\b/i;
 /** Claude Code's own words in a user turn. */
 const CLAUDE_SAYS = /^\s*\[Request interrupted by user/i;
-/** Merle's own notes, coming back as what the session read (session-hook.mjs noteText). */
-const MERLE_NOTE = /\(via Merle\)/;
+/** Rhesa's own notes, coming back as what the session read (session-hook.mjs noteText). */
+const MERLE_NOTE = /\(via (?:Rhesa|Merle)\)/; // either name: notes from before the rename (28 Nov 2026) too
 /**
  * Code: a fenced block of ``` or ~~~, three or more, opened anywhere (taking too much costs nothing) and closed only
  * by a line of its own of the same mark at least as long, else it runs to the end, so neither a longer outer fence nor
@@ -165,7 +165,7 @@ function ownWords(name, input) {
   return [];
 }
 
-/** A typed turn's text, or null when any of it is Claude Code's own or Merle's. */
+/** A typed turn's text, or null when any of it is Claude Code's own or Rhesa's. */
 const typedText = (blocks) => {
   if (
     blocks.some(

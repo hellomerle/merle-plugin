@@ -1,14 +1,14 @@
 #!/usr/bin/env node
 /**
  * One fact per hook event, appended to this Mac's spool (docs/sessions.md, Session events). The runner sends the spool
- * to Merle in batches; this never dials out, so it stays as fast as reading a file.
+ * to Rhesa in batches; this never dials out, so it stays as fast as reading a file.
  *
  * Facts only, the same whatever coding agent sends them: which event, when, and counts or fixed words. Never what the
  * person typed (a prompt is its length), never a tool's input or output (a tool is its name, whether it worked and its
  * exit code), never a command (a commit, a push, a pull request or a test run is read from the command's first words
  * and named by a fixed word), never a path (a line with an agent's name keeps its hook's folder in the spool, for the
  * runner to check again, and the runner takes it off before sending). A subagent is its id and type, so each builder
- * is its own row in Merle. The one exception, only under session reading (docs/sessions.md): a helper's name, and the
+ * is its own row in Rhesa. The one exception, only under session reading (docs/sessions.md): a helper's name, and the
  * one-line task its Agent call gave it (that call's `description`, never its `prompt`), on its own start line.
  *
  * Only for a session this Mac hooked up (session-hook.mjs left its record), and the spool never grows past SPOOL_MAX:
@@ -62,10 +62,10 @@ export function placesOf(platform = process.platform, _env = process.env, home =
   };
 }
 const HOME = process.env.RHESA_RUNNER_HOME ?? process.env.MERLE_RUNNER_HOME ?? placesOf().home;
-/** Merle's own app hosts, as merle-runner.mjs PROD_URLS: hellomerle.com's, and rhesa.app's during the move. */
+/** Rhesa's own app hosts, as merle-runner.mjs PROD_URLS: hellomerle.com's, and rhesa.app's during the move. */
 export const PROD_URLS = ['https://app.hellomerle.com', 'https://app.rhesa.app'];
 /**
- * This Mac's own folder only with Merle's own app hosts: a hook run for any other Merle (a test) with no folder of its
+ * This Mac's own folder only with Rhesa's own app hosts: a hook run for any other Rhesa (a test) with no folder of its
  * own writes nothing (the P0 of 22 Nov; merle-runner.mjs homeRefusal).
  */
 const OFF =
@@ -80,7 +80,7 @@ export const SPOOL_MAX = 1024 * 1024;
 const SESSION = /^[A-Za-z0-9-]{8,64}$/;
 /**
  * Fixed words only: a name a repo or an agent chooses (a custom subagent's, an MCP tool's, a model alias) could carry
- * words to Merle's agent, so each becomes one of these. Merle checks them against the same lists.
+ * words to Rhesa's agent, so each becomes one of these. Rhesa checks them against the same lists.
  */
 export const TOOLS = [
   'Bash',
@@ -103,7 +103,7 @@ export const TOOLS = [
   'apply_patch',
 ];
 export const AGENT_TYPES = ['general-purpose', 'Explore', 'Plan', 'statusline-setup', 'claude-code-guide'];
-/** The other closed words a fact may carry: the runner and Merle check against the same (tests hold them equal). */
+/** The other closed words a fact may carry: the runner and Rhesa check against the same (tests hold them equal). */
 export const WORDS = {
   source: ['startup', 'resume', 'clear', 'compact', 'fork'],
   model: ['opus', 'sonnet', 'haiku', 'fable', 'other'],
@@ -115,7 +115,7 @@ const familyOf = (model) =>
   typeof model === 'string' && model
     ? (/(opus|sonnet|haiku|fable)/i.exec(model)?.[1]?.toLowerCase() ?? 'other')
     : null;
-/** A subagent as Merle may know it: an opaque id made from its own (never its own), and a fixed type. */
+/** A subagent as Rhesa may know it: an opaque id made from its own (never its own), and a fixed type. */
 export const subOf = (session, id) =>
   `sub-${createHash('sha256')
     .update(`${session}:${String(id).slice(0, 200)}`)
@@ -248,7 +248,7 @@ export function factOf(input, now = Date.now(), o = { names: false, task: '' }) 
       const code = ok
         ? 0
         : Number(/^Exit code (\d{1,3})\b/.exec(String(input.error ?? ''))?.[1] ?? Number.NaN);
-      // A shell's exit code is 0 to 255; anything else is no code at all, as Merle takes it.
+      // A shell's exit code is 0 to 255; anything else is no code at all, as Rhesa takes it.
       const acts = tool === 'Bash' ? actsOf(input.tool_input?.command) : [];
       // Sent to the background, it has only started: no exit code and no outcome yet (Codex).
       const bg =
@@ -324,7 +324,7 @@ const hooked = (session) => {
 };
 
 /**
- * Adds one fact to the spool, if there's room; a fact that should reach Merle now leaves the marker too. Only for a
+ * Adds one fact to the spool, if there's room; a fact that should reach Rhesa now leaves the marker too. Only for a
  * session this Mac hooked up, in a folder it still allows (`merle-runner deny` stops it at once).
  */
 export async function spool(fact, cwd) {

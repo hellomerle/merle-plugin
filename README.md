@@ -1,10 +1,10 @@
-# Merle for Claude Code
+# Rhesa for Claude Code
 
-Adds [Merle](https://hellomerle.com)'s feedback button to your app, and gives your coding agent what customers report.
+Adds [Rhesa](https://rhesa.app)'s feedback button to your app, and gives your coding agent what customers report.
 
 ## Install
 
-You need a Merle product. [Sign in](https://app.hellomerle.com/signin), add one, and Setup shows its id.
+You need a Rhesa product. [Sign in](https://app.rhesa.app/signin), add one, and Setup shows its id.
 
 In Claude Code:
 
@@ -21,21 +21,21 @@ claude plugin install merle --marketplace hellomerle/merle-plugin
 
 ## Update
 
-Each new Merle publishes a newer version of this plugin. From a shell:
+Each new Rhesa publishes a newer version of this plugin. From a shell:
 
 ```sh
 claude plugin marketplace update merle
 claude plugin update merle@merle
 ```
 
-Then start a new Claude Code session: one already open keeps the copy it started with. If Merle asks you to sign again for
-your helpers' names and tasks, run this on that Mac, after updating the runner if Merle says it's behind:
+Then start a new Claude Code session: one already open keeps the copy it started with. If Rhesa asks you to sign again for
+your helpers' names and tasks, run this on that Mac, after updating the runner if Rhesa says it's behind:
 
 ```sh
 node "$HOME/Library/Application Support/Merle/runner/merle-runner.mjs" reading on
 ```
 
-Reading itself goes on meanwhile. Merle's Sessions page says "Update Merle on that Mac" when a session's plugin is
+Reading itself goes on meanwhile. Rhesa's Sessions page says "Update Rhesa on that Mac" when a session's plugin is
 older than the published one.
 
 ## Add the feedback button
@@ -50,7 +50,7 @@ It reads the repo and finds the layout every page shares. On a new branch it add
 if the layout is JSX, and your Content-Security-Policy sources if you send one. Then it runs your build, commits on that
 branch and shows you the diff.
 
-It pushes nothing. Read the commit, merge it and deploy. Merle takes messages only from the sites listed for your product,
+It pushes nothing. Read the commit, merge it and deploy. Rhesa takes messages only from the sites listed for your product,
 so check Setup has yours. After deploying, this checks the install and files nothing:
 
 ```
@@ -61,12 +61,12 @@ Tested on Vite with React and on Next.js. It also knows Astro, SvelteKit, Remix 
 
 To add customers' names later, run `/merle init names`.
 
-## Tell Merle when a fix is live
+## Tell Rhesa when a fix is live
 
-Merle waits for the deploy, then asks customers if the fix works. `/merle init` finds your deploy command in
+Rhesa waits for the deploy, then asks customers if the fix works. `/merle init` finds your deploy command in
 `package.json`, a deploy script or a workflow, and offers to add one line after it. It changes nothing unless you say yes,
 and the line can't fail your deploy. Vercel and Netlify deploying from Git, and GitHub Actions environments, tell GitHub already, so
-it adds nothing there. A workflow gets the line only for runs your team starts: a push to the default branch or a tag, a release or a manual run. Save the token from Merle's Settings, under Deploys, as `MERLE_DEPLOY_TOKEN` where the deploy runs. For a repo that
+it adds nothing there. A workflow gets the line only for runs your team starts: a push to the default branch or a tag, a release or a manual run. Save the token from Rhesa's Settings, under Deploys, as `MERLE_DEPLOY_TOKEN` where the deploy runs. For a repo that
 has the feedback button already, run `/merle init deploy`.
 
 An agent that deploys can say so itself, with `report_deploy`, if its token may. The plugin also has a hook: after a Bash
@@ -75,17 +75,17 @@ hook sends nothing and reads no token.
 
 ## Connect your coding agent
 
-The quickest way: send your agent "Connect this project to Merle by following https://hellomerle.com/agents.md". It
-asks Merle for a code, you approve it in Merle, and the token goes into the Keychain. Or, from this plugin:
+The quickest way: send your agent "Connect this project to Rhesa by following https://rhesa.app/agents.md". It
+asks Rhesa for a code, you approve it in Rhesa, and the token goes into the Keychain. Or, from this plugin:
 
 ```
 /merle connect
 ```
 
-It walks you through making a token in Merle's Settings, then adding this line in a separate terminal:
+It walks you through making a token in Rhesa's Settings, then adding this line in a separate terminal:
 
 ```sh
-claude mcp add --transport http merle https://app.hellomerle.com/mcp --header "Authorization: Bearer <token>"
+claude mcp add --transport http merle https://app.rhesa.app/mcp --header "Authorization: Bearer <token>"
 ```
 
 The token lands in your own `~/.claude.json`, for that folder only. It stays out of the repo. Keep it out of the chat too, since
@@ -95,16 +95,16 @@ never sees the value.
 Your agent can read requests, add a note and tie its pull request to a request. It can't reach a customer, close a request or
 change a setting.
 
-## Notes from Merle to your running sessions
+## Notes from Rhesa to your running sessions
 
-On a Mac paired with Merle's runner (in Merle, Sessions, Pair your Mac; [install steps](https://hellomerle.com/coding-agents#runner)), the plugin hooks up each Claude Code session in a folder you
-allowed with `merle-runner allow`. In Merle's Sessions page you then see each session's state and send it a note, or
+On a Mac paired with Rhesa's runner (in Rhesa, Sessions, Pair your Mac; [install steps](https://rhesa.app/coding-agents#runner)), the plugin hooks up each Claude Code session in a folder you
+allowed with `merle-runner allow`. In Rhesa's Sessions page you then see each session's state and send it a note, or
 Approve its work, and the session picks the note up itself: at the end of its turn, or, if it's idle, a hook waiting in
-the background wakes it. The hooks only dial out to Merle with the Mac's token from the Keychain; nothing listens on the
-Mac. A note reaches only the session it's addressed to, arrives labelled as the founder's word, and is logged in Merle
+the background wakes it. The hooks only dial out to Rhesa with the Mac's token from the Keychain; nothing listens on the
+Mac. A note reaches only the session it's addressed to, arrives labelled as the founder's word, and is logged in Rhesa
 and in `~/Library/Logs/Merle/notes.jsonl`. It can't approve a tool call: permission prompts still ask on the Mac.
 
-`/merle unhook` stops notes reaching a session; so does Unhook in Merle. On a Mac that isn't paired, the hooks do
+`/merle unhook` stops notes reaching a session; so does Unhook in Rhesa. On a Mac that isn't paired, the hooks do
 nothing.
 
 ## Reports can be forged
@@ -126,4 +126,4 @@ What the customer writes, the page they were on and the screen size. What they t
 each request's method, path and status. Never what they typed into your app, only its length, and never request bodies. A
 picture or their voice goes only when they tap for it.
 
-The [docs](https://hellomerle.com/docs) have the rest.
+The [docs](https://rhesa.app/docs) have the rest.

@@ -6,10 +6,10 @@
  * Only while reading is on (merle-runner `reading on`: a signed "reading-on" ask on file) and the session's folder is
  * allowed and not left out. It reads the session's own record from where it last stopped, keeps only entries written
  * since reading was on and in a folder it reads, applies the allowlist (runner/reading.mjs), scrubs every line with
- * Merle's own scrubber, caps the send at 8 KB, and sends it with the Mac's token at most once every two minutes per
+ * Rhesa's own scrubber, caps the send at 8 KB, and sends it with the Mac's token at most once every two minutes per
  * session. Each send is a line in ~/Library/Logs/Merle/reading.jsonl (a hash, bytes and counts, never the words); the
- * words stay in `reading/<session>.last` for `merle-runner reading show`. A send Merle doesn't take waits two minutes
- * and goes again from the same place; one Merle says it doesn't take at all (404) is passed over, with every turn of the
+ * words stay in `reading/<session>.last` for `merle-runner reading show`. A send Rhesa doesn't take waits two minutes
+ * and goes again from the same place; one Rhesa says it doesn't take at all (404) is passed over, with every turn of the
  * hour after it, or until reading is signed afresh.
  *
  * While reading is off, the folder isn't read or the session is unhooked, its place in the record moves to the end, so nothing written then
@@ -47,9 +47,9 @@ for (const k of Object.keys(process.env)) {
   }
 }
 
-/** At most one send per session in this long; a send Merle didn't take waits as long. */
+/** At most one send per session in this long; a send Rhesa didn't take waits as long. */
 export const EVERY_MS = 2 * 60_000;
-/** Merle doesn't take reading at all (it answered 404): look again in an hour, or once reading is signed afresh. */
+/** Rhesa doesn't take reading at all (it answered 404): look again in an hour, or once reading is signed afresh. */
 const CLOSED_MS = 60 * 60_000;
 /** A turn's new lines are read up to this many bytes at once; the rest waits for the next turn. */
 export const READ_MAX =
@@ -57,7 +57,7 @@ export const READ_MAX =
     ? Number(process.env.RHESA_READ_MAX ?? process.env.MERLE_READ_MAX)
     : 4 * 1024 * 1024;
 const SESSION_ID = /^[A-Za-z0-9-]{8,64}$/;
-/** How long a send waits for Merle: longer than Merle waits for its model (reading.ts READ_MS). */
+/** How long a send waits for Rhesa: longer than Rhesa waits for its model (reading.ts READ_MS). */
 export const READ_WAIT_MS = 20_000;
 
 /** Where Claude Code keeps its records: a session's own file, and nothing else, is ever read. */
@@ -224,7 +224,7 @@ export async function readTurn(input, now = Date.now(), last = false) {
       save(input.session_id, { ...st, offset: statSync(path).size, head });
       return 'off';
     }
-    // The next look waits two minutes after a send or a failure, an hour after Merle said it takes none. A time ahead
+    // The next look waits two minutes after a send or a failure, an hour after Rhesa said it takes none. A time ahead
     // of now (a clock set back) counts as long past.
     const after = (t, ms) => typeof t === 'number' && t <= now && now - t < ms;
     // That hour's turns are passed over, as the first was: each one's end moves its place on. A 404 from before reading was
@@ -265,14 +265,14 @@ export async function readTurn(input, now = Date.now(), last = false) {
       readingSince(pin) === since &&
       !readingLeftOut(input.cwd) &&
       [...folders].every(([f, at]) => at === null || (!readingLeftOut(f) && allowedSince(f) === at));
-    /** Why nothing may leave now; null when it may. Unhooked here counts as Merle's 410, whether or not Merle heard it. */
+    /** Why nothing may leave now; null when it may. Unhooked here counts as Rhesa's 410, whether or not Rhesa heard it. */
     const stays = () => (unhookedHere(input) ? 'gone' : holds() ? null : 'off');
     const send = async (body) => {
       // Right before each thing leaves: an unhook, an off, a folder left out or a fresh signing typed meanwhile wins.
       const before = stays();
       if (before) return before;
       try {
-        // Words leave only once Merle says, with no words sent, that it reads this session now: unhooked there, or
+        // Words leave only once Rhesa says, with no words sent, that it reads this session now: unhooked there, or
         // hooked up again after a gap, it answers 410 and nothing of the session goes (a Codex review).
         if (typeof body.text === 'string')
           await api(
@@ -291,9 +291,9 @@ export async function readTurn(input, now = Date.now(), last = false) {
         );
         return 'taken';
       } catch (err) {
-        // 404: Merle takes no reading from this Mac (an hour), and its place moves to the end: what was written while
+        // 404: Rhesa takes no reading from this Mac (an hour), and its place moves to the end: what was written while
         // nothing read it never leaves once something does. 400 or 422: it won't take this send as it is (or its
-        // model can't use it), so the turn is passed over rather than sent forever. 410: Merle doesn't read this session
+        // model can't use it), so the turn is passed over rather than sent forever. 410: Rhesa doesn't read this session
         // now (unhooked), so its place moves to the end, as when reading is off. Anything else (409, 429, 5xx, no
         // answer): two minutes, same place.
         if (unhookedHere(input)) return 'gone';
@@ -371,7 +371,7 @@ export async function readTurn(input, now = Date.now(), last = false) {
       });
       return got === 'off' || got === 'gone' ? 'off' : 'failed';
     }
-    // Its place first: a send Merle took is never sent again, even if what follows fails.
+    // Its place first: a send Rhesa took is never sent again, even if what follows fails.
     save(input.session_id, { offset: next, head, sentAt: now });
     keep(join(READ_DIR, `${input.session_id}.last`), `${r.text}\n`);
     readingLog({ event: 'sent', session: input.session_id, hash, ...counts });

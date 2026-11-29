@@ -1,11 +1,11 @@
 {
   "name": "merle",
-  "version": "0.1.234",
-  "description": "Add Merle's feedback button to your app on a branch, and connect your coding agent to what customers report.",
+  "version": "0.1.240",
+  "description": "Add Rhesa's feedback button to your app on a branch, and connect your coding agent to what customers report.",
   "author": {
-    "name": "Merle"
+    "name": "Rhesa"
   },
-  "homepage": "https://hellomerle.com/docs",
+  "homepage": "https://rhesa.app/docs",
   "license": "MIT",
   "keywords": [
     "feedback",

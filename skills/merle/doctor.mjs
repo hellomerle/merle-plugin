@@ -1,5 +1,5 @@
 // `/merle doctor`: checks a deployed product end to end, the way a customer's browser reaches it (Node 18+).
-// Run: node doctor.mjs --product your-product --site https://your-site.example [--endpoint <Merle's address>]
+// Run: node doctor.mjs --product your-product --site https://your-site.example [--endpoint <Rhesa's address>]
 // With MERLE_IDENTITY_SECRET set it also signs a test customer and checks the edge accepts the token; with
 // MERLE_TEST_TOKEN (a provider JWT copied from the browser) it checks that instead. Neither is ever printed.
 // Nothing is filed: the origin check sends an empty message the edge refuses before it reads it.
@@ -28,8 +28,8 @@ export async function doctor(o, f = fetch) {
   const health = await get(`${host}/health`);
   out.push(
     health?.ok && (await health.text()).trim() === 'ok'
-      ? { ok: true, what: `Merle answers at ${host}` }
-      : { ok: false, what: `Merle doesn’t answer at ${host}/health`, fix: 'Check the endpoint address.' },
+      ? { ok: true, what: `Rhesa answers at ${host}` }
+      : { ok: false, what: `Rhesa doesn’t answer at ${host}/health`, fix: 'Check the endpoint address.' },
   );
 
   const box = await get(`${host}/button.js`);
@@ -55,7 +55,7 @@ export async function doctor(o, f = fetch) {
       : {
           ok: false,
           what: `${o.product} doesn’t take messages from ${site} (${origin?.status ?? 'no answer'})`,
-          fix: `Add ${site} to the product's origins in Merle's setup.`,
+          fix: `Add ${site} to the product's origins in Rhesa's setup.`,
         },
   );
 
@@ -89,7 +89,7 @@ export async function doctor(o, f = fetch) {
       missing.length
         ? {
             ok: false,
-            what: `${site}'s CSP blocks Merle (${missing.join(', ')})`,
+            what: `${site}'s CSP blocks Rhesa (${missing.join(', ')})`,
             fix: `Add ${host} to ${missing.join(' and ')}.`,
           }
         : { ok: true, what: `${site}'s CSP lets the feedback button load and send` },
@@ -139,7 +139,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.ar
     options: { endpoint: { type: 'string' }, product: { type: 'string' }, site: { type: 'string' } },
   });
   if (!values.product || !values.site) {
-    console.error('Run: node doctor.mjs --product <id> --site <your site> [--endpoint <Merle’s address>]');
+    console.error('Run: node doctor.mjs --product <id> --site <your site> [--endpoint <Rhesa’s address>]');
     process.exit(1);
   }
   const results = await doctor({

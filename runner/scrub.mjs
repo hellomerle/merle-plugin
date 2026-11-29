@@ -1,4 +1,4 @@
-// Generated from Merle's own scrubber (scrub.ts) when the plugin is built. Don't edit it here.
+// Generated from Rhesa's own scrubber (scrub.ts) when the plugin is built. Don't edit it here.
 var IBAN_RE = /\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{2,4}){3,9}\b/g;
 var CARD_RE = /\b(?:\d[\s_/·‑-]?){12,18}\d\b/g;
 var luhn = (digits) => {

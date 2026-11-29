@@ -2,8 +2,8 @@
 /**
  * The pause gate (docs/sessions.md, Pause): Claude Code's PreToolUse hook, before every tool of every session.
  *
- * While the session's own pause file is on this Mac (written only by the Merle runner, from a Pause the person who
- * paired the Mac pressed in Merle), it refuses the tool: `permissionDecision: "deny"`, so the tool never runs.
+ * While the session's own pause file is on this Mac (written only by the Rhesa runner, from a Pause the person who
+ * paired the Mac pressed in Rhesa), it refuses the tool: `permissionDecision: "deny"`, so the tool never runs.
  * - The first refusal of a pause asks Claude to end its turn in one line. Its turn then ends as any turn does, so the
  *   session's Stop hooks run and its waiting hook is there to wake it with a note after Resume.
  * - Any later refusal of the same pause also says `continue: false`, which ends the turn whatever Claude wanted next.
@@ -12,7 +12,7 @@
  * the Stop hooks ran. Not paused, it prints nothing and the tool goes on as it would have.
  *
  * Its only answer is deny: it never allows or asks, so it can't approve a tool call or change one. It looks at one
- * local file, asks nothing of Merle, the network or the Keychain, and loads nothing it doesn't need, so it adds no wait
+ * local file, asks nothing of Rhesa, the network or the Keychain, and loads nothing it doesn't need, so it adds no wait
  * to a tool call. A pause file it can't look at counts as paused. Each refused tool is a line in the runner's log here.
  *
  * Its paths are the runner's (merle-runner.mjs HOME and LOG); tests/install/pause.test.ts holds them equal.
@@ -132,7 +132,7 @@ const helperPolite = (session, agent) => {
 };
 
 const WHY =
-  'Paused from Merle by the person who paired this Mac. No tool runs until they press Resume in Merle.';
+  'Paused from Rhesa by the person who paired this Mac. No tool runs until they press Resume in Rhesa.';
 /** What Claude Code reads back at the first refusal: the tool refused, and end the turn now. */
 export const FIRST = {
   hookSpecificOutput: {
@@ -144,7 +144,7 @@ export const FIRST = {
 /** At any later refusal: the tool refused and the turn over, whatever Claude wanted next. */
 export const PAUSED = {
   continue: false,
-  stopReason: 'Paused from Merle.',
+  stopReason: 'Paused from Rhesa.',
   hookSpecificOutput: {
     hookEventName: 'PreToolUse',
     permissionDecision: 'deny',

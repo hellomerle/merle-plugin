@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Merle's installer helper, for /merle init (SKILL.md next to this file). It runs in your own repo, so it is plain
+// Rhesa's installer helper, for /merle init (SKILL.md next to this file). It runs in your own repo, so it is plain
 // JavaScript with no dependencies (any Node 18+).
 //
 //   node init.mjs detect [dir]                          what the repo is: framework, layout, sign-in, GitHub, site, CSP
@@ -27,11 +27,11 @@ import {
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-/** Where the hosted feedback button lives. Only someone running their own Merle has another. */
+/** Where the hosted feedback button lives. Only someone running their own Rhesa has another. */
 import { deployPlan, LINE, writeDeploy } from './deploys.mjs';
 
 const ENDPOINT = 'https://feedback.hellomerle.com';
-const DOCS = 'https://hellomerle.com/docs';
+const DOCS = 'https://rhesa.app/docs';
 
 const SKIP = new Set([
   'node_modules',
@@ -600,8 +600,8 @@ export function allowHost(policy, host) {
 const SIGNER = {
   esm: (
     ts,
-  ) => `// Merle: who the signed-in customer is, for <merle-feedback user="…">. Server only: the secret never reaches
-// the browser. Set MERLE_IDENTITY_SECRET where your other server secrets live (Merle gives you the value).
+  ) => `// Rhesa: who the signed-in customer is, for <merle-feedback user="…">. Server only: the secret never reaches
+// the browser. Set MERLE_IDENTITY_SECRET where your other server secrets live (Rhesa gives you the value).
 // The token is base64url(payload).base64url(HMAC-SHA256(secret, payload)); it lasts an hour, so sign one per page.
 import { createHmac } from 'node:crypto';
 
@@ -612,8 +612,8 @@ export function merleUser(u${ts ? ': { id: string; name?: string; email?: string
   return \`\${payload}.\${createHmac('sha256', secret).update(payload).digest('base64url')}\`;
 }
 `,
-  cjs: () => `// Merle: who the signed-in customer is, for <merle-feedback user="…">. Server only: the secret never reaches
-// the browser. Set MERLE_IDENTITY_SECRET where your other server secrets live (Merle gives you the value).
+  cjs: () => `// Rhesa: who the signed-in customer is, for <merle-feedback user="…">. Server only: the secret never reaches
+// the browser. Set MERLE_IDENTITY_SECRET where your other server secrets live (Rhesa gives you the value).
 // The token is base64url(payload).base64url(HMAC-SHA256(secret, payload)); it lasts an hour, so sign one per page.
 const { createHmac } = require('node:crypto');
 
@@ -627,7 +627,7 @@ module.exports = { merleUser };
 `,
 };
 
-const JSX_TYPES = `// Merle's feedback button, <merle-feedback>, is a custom element: this tells TypeScript its attributes.
+const JSX_TYPES = `// Rhesa's feedback button, <merle-feedback>, is a custom element: this tells TypeScript its attributes.
 import 'react';
 
 declare module 'react' {
@@ -756,7 +756,7 @@ export function plan(root, d, o) {
         if (!env.includes('MERLE_IDENTITY_SECRET'))
           edit(
             d.envExample,
-            `${env.replace(/\n?$/, '\n')}# Merle: signs customers for the feedback button. The value comes from Merle; never commit it.\nMERLE_IDENTITY_SECRET=\n`,
+            `${env.replace(/\n?$/, '\n')}# Rhesa: signs customers for the feedback button. The value comes from Rhesa; never commit it.\nMERLE_IDENTITY_SECRET=\n`,
             'Names the one secret to set (no value).',
           );
       }
@@ -790,10 +790,10 @@ export function plan(root, d, o) {
     );
   }
 
-  // 4. merle.yml: only what Merle can't find on its own, each line saying where it came from.
+  // 4. merle.yml: only what Rhesa can't find on its own, each line saying where it came from.
   const gh = d.github;
   const y = [
-    '# Merle reads this from your default branch. Only what it can’t find on its own; the back office',
+    '# Rhesa reads this from your default branch. Only what it can’t find on its own; the back office',
     `# shows each setting as "from merle.yml". ${DOCS}#merle-yml`,
     `product: ${o.product}`,
     ...(name
@@ -821,22 +821,22 @@ export function plan(root, d, o) {
         ]
       : ['# identity: none found, so customers are anonymous. Add it when they sign in.']),
   ];
-  edit('merle.yml', `${y.join('\n')}\n`, 'What Merle can’t find on its own.');
+  edit('merle.yml', `${y.join('\n')}\n`, 'What Rhesa can’t find on its own.');
 
   if (!d.sites.length)
-    todos.push('Ask where the product is live (https://…): Merle takes messages only from there.');
+    todos.push('Ask where the product is live (https://…): Rhesa takes messages only from there.');
   return { changes, todos, secrets, pr: prOf(d, o, changes, secrets, name) };
 }
 
 function prOf(d, o, changes, secrets, name) {
   const app = name ?? 'the app';
   const lines = [
-    `Adds Merle's feedback button to ${app}, so customers can say what's wrong inside it and hear back when it's fixed.`,
+    `Adds Rhesa's feedback button to ${app}, so customers can say what's wrong inside it and hear back when it's fixed.`,
     '',
     '### What changed',
     ...changes.map((c) => `- \`${c.file}\`: ${c.why}`),
     '',
-    '### What the feedback button sends to Merle',
+    '### What the feedback button sends to Rhesa',
     '- What the customer writes, and the page they were on.',
     '- What they tapped before: button labels, page changes, and each request’s method, path and status. Never what they typed into the app (only its length), never request bodies.',
     '- The screen size.',
@@ -853,14 +853,14 @@ function prOf(d, o, changes, secrets, name) {
       ? secrets.map((s) => `- \`${s.name}\`: ${s.where} It is not in this pull request.`)
       : ['- Nothing: no secret is needed.']),
     '',
-    "### Merle's side",
+    "### Rhesa's side",
     `- Product \`${o.product}\`, taking messages from: ${d.sites.length ? d.sites.map((s) => `${s.url} (from \`${s.source}\`)`).join(', ') : 'the live address (not found in the repo)'}.`,
     `- The feedback button loads from ${o.endpoint}.`,
     '',
     '### Check it',
     `After deploying, \`/merle doctor ${d.sites[0]?.url ?? 'https://<your site>'}\` checks it end to end and files nothing.`,
   ];
-  return { title: `Add Merle's feedback button${name ? ` to ${name}` : ''}`, body: lines.join('\n') };
+  return { title: `Add Rhesa's feedback button${name ? ` to ${name}` : ''}`, body: lines.join('\n') };
 }
 
 export function write(root, p) {
@@ -875,7 +875,7 @@ export function write(root, p) {
 // The skill may run git only in exact forms (SKILL.md's allowed-tools): `git add *` would take `-A` or `.`, and
 // `git commit *` would take `--amend` or `-a`. So the commit is made here, from the files the agent names, each checked.
 
-/** Merle's own branches, the ones SKILL.md switches to: /merle commits on these and nowhere else. */
+/** Rhesa's own branches, the ones SKILL.md switches to: /merle commits on these and nowhere else. */
 const BRANCH = /^merle-(feedback-button|deploy-line|customer-names)(-2)?$/;
 const git = (root, ...args) =>
   execFileSync('git', ['--literal-pathspecs', '-C', root, ...args], {
@@ -894,7 +894,7 @@ export function keepMessage(root, title, body) {
 }
 
 /**
- * Commits exactly the files named, with the message the last write kept, on Merle's own branch. Each must be a changed
+ * Commits exactly the files named, with the message the last write kept, on Rhesa's own branch. Each must be a changed
  * regular file inside the repo: not a link, not ignored, not in .git, and not a .env file (*.example and *.sample are
  * fine). Anything else refuses the whole commit, with nothing staged. Answers what it committed, or why not.
  */
@@ -972,7 +972,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.ar
   if (cmd === 'detect') console.log(JSON.stringify(detect(root), null, 2));
   else if (cmd === 'deploy-plan' || cmd === 'deploy-write') {
     // The deploy line: a plan shows each change and writes nothing; write runs only after the person said yes.
-    // Always Merle's own address: no option, so nothing an agent passes can send the token elsewhere or into a command.
+    // Always Rhesa's own address: no option, so nothing an agent passes can send the token elsewhere or into a command.
     const p = deployPlan(root);
     // What the person approved, as a fingerprint of every change: write writes that plan or nothing.
     const plan = createHash('sha256')
@@ -990,8 +990,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.ar
       const wrote = writeDeploy(root, p);
       keepMessage(
         root,
-        'Tell Merle when a deploy reaches production',
-        `Merle asks customers if a fix works once it's live. This line tells it the deployed commit, and it can't fail the deploy.\n\nIt needs the MERLE_DEPLOY_TOKEN secret where the deploy runs: in Merle, Settings, the product, Deploys.\n\nChanged: ${wrote.join(', ')}`,
+        'Tell Rhesa when a deploy reaches production',
+        `Rhesa asks customers if a fix works once it's live. This line tells it the deployed commit, and it can't fail the deploy.\n\nIt needs the MERLE_DEPLOY_TOKEN secret where the deploy runs: in Rhesa, Settings, the product, Deploys.\n\nChanged: ${wrote.join(', ')}`,
       );
       console.log(JSON.stringify({ ...shown, wrote }, null, 2));
     } else console.log(JSON.stringify(shown, null, 2));

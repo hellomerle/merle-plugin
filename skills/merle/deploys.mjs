@@ -5,14 +5,14 @@ import { spawnSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs';
 import { join, sep } from 'node:path';
 
-export const APP = 'https://app.hellomerle.com/v1/deploys';
+export const APP = 'https://app.rhesa.app/v1/deploys';
 
 /**
- * The line, the same as Merle's Settings and docs show (a test holds them together). The token comes from the
+ * The line, the same as Rhesa's Settings and docs show (a test holds them together). The token comes from the
  * environment and never sits in a file. It can't fail the deploy it follows.
  */
 export const LINE = (url = APP) =>
-  `curl -fsS --max-time 10 ${url} -H "Authorization: Bearer $MERLE_DEPLOY_TOKEN" -d sha=$(git rev-parse HEAD) || echo "Merle didn’t hear about this deploy." >&2`;
+  `curl -fsS --max-time 10 ${url} -H "Authorization: Bearer $MERLE_DEPLOY_TOKEN" -d sha=$(git rev-parse HEAD) || echo "Rhesa didn’t hear about this deploy." >&2`;
 
 /** A command that ships to a host. A guess from the words: the hook only reminds, and init only offers. */
 export const DEPLOY_COMMAND = new RegExp(
@@ -71,7 +71,7 @@ const list = (dir) => {
   }
 };
 
-/** A host that already tells GitHub when production is deployed, which Merle hears through the GitHub App. */
+/** A host that already tells GitHub when production is deployed, which Rhesa hears through the GitHub App. */
 function reporter(root) {
   if (existsSync(join(root, 'vercel.json')) || existsSync(join(root, '.vercel', 'project.json')))
     return {
@@ -255,7 +255,7 @@ function inWorkflow(root, file, url) {
   lines.splice(
     at,
     0,
-    `${i}- name: Tell Merle this commit is live`,
+    `${i}- name: Tell Rhesa this commit is live`,
     // Only for what the team starts, and a push only to the default branch or a tag: any other run deploys a preview.
     `${i}  if: success() && ((github.event_name == 'push' && (github.ref == format('refs/heads/{0}', github.event.repository.default_branch) || startsWith(github.ref, 'refs/tags/'))) || github.event_name == 'release' || github.event_name == 'workflow_dispatch')${found.own ? ` && (${found.own})` : ''}`,
     `${i}  continue-on-error: true`,
@@ -267,7 +267,7 @@ function inWorkflow(root, file, url) {
   return { file, after: found.after, content: lines.join('\n') };
 }
 
-/** Every place this repo deploys from, each with its change, or a note that it tells Merle already. */
+/** Every place this repo deploys from, each with its change, or a note that it tells Rhesa already. */
 function planFound(root, url) {
   const scripts = [
     ...shellFiles(root).map((f) => inScript(root, f, url)),
@@ -294,12 +294,12 @@ export function deployPlan(root, o = {}) {
       reports,
       changes: [],
       notes: [
-        `${reports.host} (${reports.source}) tells GitHub when a production deploy is done, and Merle hears it from GitHub. Nothing to add. If GitHub asks you to accept Merle's Deployments permission, accept it.`,
+        `${reports.host} (${reports.source}) tells GitHub when a production deploy is done, and Rhesa hears it from GitHub. Nothing to add. If GitHub asks you to accept Rhesa's Deployments permission, accept it.`,
       ],
     };
   const changes = all.filter((c) => c.file && inRepo(root, c.file));
   const notes = [
-    ...all.filter((c) => c.already).map((c) => `${c.already} already tells Merle when it deploys.`),
+    ...all.filter((c) => c.already).map((c) => `${c.already} already tells Rhesa when it deploys.`),
     ...all
       .filter((c) => c.manual)
       .map(

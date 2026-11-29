@@ -2,11 +2,11 @@
 /**
  * After a tool (Claude Code's PostToolUse and PostToolUseFailure, every tool), when the person types (UserPromptSubmit),
  * or when Claude waits for them (the idle_prompt notification): if this session was waiting at the Mac on a permission
- * prompt (session-hook.mjs `waiting` left its marker), that prompt is over, so Merle stops showing it waiting. After a
+ * prompt (session-hook.mjs `waiting` left its marker), that prompt is over, so Rhesa stops showing it waiting. After a
  * tool, only the tool the prompt asked about counts: another one finishing alongside it doesn't.
  *
  * Runs after every tool, so it loads nothing unless the marker is there: one look at a file, then out. Only then does it
- * load the session hook and tell Merle, with a short timeout. After post_update it also tells Merle where an agent's ask
+ * load the session hook and tell Rhesa, with a short timeout. After post_update it also tells Rhesa where an agent's ask
  * was made (askedHere). It prints nothing and decides nothing about any tool.
  */
 import { readFileSync, statSync } from 'node:fs';
@@ -41,10 +41,10 @@ export function placesOf(platform = process.platform, _env = process.env, home =
   };
 }
 const HOME = process.env.RHESA_RUNNER_HOME ?? process.env.MERLE_RUNNER_HOME ?? placesOf().home;
-/** Merle's own app hosts, as merle-runner.mjs PROD_URLS: hellomerle.com's, and rhesa.app's during the move. */
+/** Rhesa's own app hosts, as merle-runner.mjs PROD_URLS: hellomerle.com's, and rhesa.app's during the move. */
 export const PROD_URLS = ['https://app.hellomerle.com', 'https://app.rhesa.app'];
 /**
- * This Mac's own folder only with Merle's own app hosts: a hook run for any other Merle (a test) with no folder of its
+ * This Mac's own folder only with Rhesa's own app hosts: a hook run for any other Rhesa (a test) with no folder of its
  * own writes nothing (the P0 of 22 Nov; merle-runner.mjs homeRefusal).
  */
 const OFF =
@@ -61,8 +61,8 @@ async function main() {
   } catch {}
   const session = input.session_id;
   if (typeof session !== 'string' || !SESSION_ID.test(session)) return;
-  // After post_update, by any name it is installed under: tell Merle where the ask was made (session-hook.mjs askedHere),
-  // beside ending a prompt, never before it, so a slow Merle can't hold the hook past its five seconds.
+  // After post_update, by any name it is installed under: tell Rhesa where the ask was made (session-hook.mjs askedHere),
+  // beside ending a prompt, never before it, so a slow Rhesa can't hold the hook past its five seconds.
   const asked =
     input.hook_event_name === 'PostToolUse' &&
     /^mcp__[A-Za-z0-9_-]+__post_update$/.test(String(input.tool_name ?? ''))
@@ -81,7 +81,7 @@ async function main() {
   ]);
 }
 
-// A hook that fails says nothing: the session goes on, and its next check-in clears what Merle shows.
+// A hook that fails says nothing: the session goes on, and its next check-in clears what Rhesa shows.
 if (!OFF && process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url))
   main().then(
     () => process.exit(0),

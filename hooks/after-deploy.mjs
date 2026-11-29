@@ -1,5 +1,5 @@
 // A Claude Code hook (PostToolUse on Bash). It runs after a command that worked, and when that command looks like a
-// deploy it reminds the agent of the rule: tell Merle only about a production deploy you ran yourself. It sends nothing,
+// deploy it reminds the agent of the rule: tell Rhesa only about a production deploy you ran yourself. It sends nothing,
 // reads no token and never fails: a skill's duty is easy to miss, and a reminder at the right moment is cheap. Whether it
 // was production is the agent's call: the words of a command can't say.
 import { runsDeploy } from '../skills/merle/deploys.mjs';
@@ -18,7 +18,7 @@ process.stdin.on('end', () => {
         hookSpecificOutput: {
           hookEventName: 'PostToolUse',
           additionalContext:
-            "That command looked like a deploy. If it went to production and worked, and Merle's report_deploy tool is there, call it with the commit you deployed. If it was a preview, staging, a dry run or it didn't finish, don't.",
+            "That command looked like a deploy. If it went to production and worked, and Rhesa's report_deploy tool is there, call it with the commit you deployed. If it was a preview, staging, a dry run or it didn't finish, don't.",
         },
       }),
     );

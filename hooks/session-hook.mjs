@@ -1,19 +1,19 @@
 #!/usr/bin/env node
 /**
- * Session hookup (docs/sessions.md): notes from Merle reach this Claude Code, Codex or Cursor session, and only this one.
+ * Session hookup (docs/sessions.md): notes from Rhesa reach this Claude Code, Codex or Cursor session, and only this one.
  *
- *   start [codex|cursor]      SessionStart: checks in, and tells the agent its id in Merle.
+ *   start [codex|cursor]      SessionStart: checks in, and tells the agent its id in Rhesa.
  *   next-note [codex|cursor]  Stop: at the end of a turn, "anything for this session?". A note comes back in the
  *              client's own shape and the agent carries on with it: Claude Code's additionalContext, Codex's
  *              decision "block" with the note as its reason, Cursor's followup_message (docs/more-agents.md).
  *   wait       Claude Code only, Stop with asyncRewake: waits in the background while the session is idle. A note is
  *              written to stderr and the hook exits 2, which wakes the session. Codex and Cursor have no such hook.
- *   waiting    Claude Code's Notification hook on a permission prompt: tells Merle the session waits at the Mac, with
+ *   waiting    Claude Code's Notification hook on a permission prompt: tells Rhesa the session waits at the Mac, with
  *              the tool's name and nothing else. after-tool.mjs says when it moved on (`answered`).
  *   unhook <id>      /merle unhook: notes stop reaching this session.
  *   signing on|off   Whether this Mac takes only notes signed with the passkey it pinned.
  *
- * Every call dials out to Merle with the paired Mac's token from the Keychain (merle-runner.mjs); nothing listens. A Mac
+ * Every call dials out to Rhesa with the paired Mac's token from the Keychain (merle-runner.mjs); nothing listens. A Mac
  * that isn't paired, or a folder that `merle-runner allow` didn't allow, does nothing and says nothing. A note for
  * another session or another Mac, out of date, or not signed when it must be, is refused and logged. Each note, taken or
  * refused, is a line in ~/Library/Logs/Merle/notes.jsonl, and a Mac that can't write that line takes none.
@@ -72,7 +72,7 @@ for (const k of Object.keys(process.env)) {
 
 const NOTES_LOG =
   process.env.RHESA_NOTES_LOG ?? process.env.MERLE_NOTES_LOG ?? join(dirname(RUNNER_LOG), 'notes.jsonl');
-/** This plugin's own version, from the plugin.json beside these hooks: Merle shows "Update Merle on that Mac" by it. */
+/** This plugin's own version, from the plugin.json beside these hooks: Rhesa shows "Update Rhesa on that Mac" by it. */
 const PLUGIN_VERSION = (() => {
   try {
     const v = JSON.parse(
@@ -116,7 +116,7 @@ export function hooksFilesOf(dir) {
 }
 /**
  * Everything the hooks run, as one hash: the first 16 hex of a SHA-256 over each of those files by its path in the
- * plugin. Merle asks for an update only when it differs from the one it published, never just because the plugin's
+ * plugin. Rhesa asks for an update only when it differs from the one it published, never just because the plugin's
  * version moved. deploy.sh works out the published one with this same function.
  */
 export function hooksShaOf(dir) {
@@ -139,9 +139,9 @@ const SETTINGS = HOOK_SETTINGS;
 const SESSIONS = join(HOME, 'sessions');
 /** Signed notes' nonces: a store of their own, apart from the runner's jobs, each taken once under its lock. */
 export const noteNonces = nonceStore(join(HOME, 'notes-nonces.json'));
-/** Allows from Merle for a permission prompt, each taken once (R-221). */
+/** Allows from Rhesa for a permission prompt, each taken once (R-221). */
 export const allowNonces = nonceStore(join(HOME, 'allow-nonces.json'));
-/** Everything a note holds, and nothing else: a key Merle adds is refused, never ignored. */
+/** Everything a note holds, and nothing else: a key Rhesa adds is refused, never ignored. */
 const NOTE_KEYS = new Set([
   'v',
   'type',
@@ -160,13 +160,13 @@ const NOTE_KEYS = new Set([
 ]);
 /** A teammate's row key (event.mjs subOf): a note naming one goes to that teammate's own hooks and no other. */
 const AGENT_KEY = /^sub-[0-9a-f]{8}$/;
-/** Seconds Merle holds one look open; the waiting hook looks again at once after. */
+/** Seconds Rhesa holds one look open; the waiting hook looks again at once after. */
 const WAIT = Math.max(
   1,
   Math.min(25, Number(process.env.RHESA_HOOK_WAIT ?? process.env.MERLE_HOOK_WAIT) || 25),
 );
 /**
- * The waiter's socket (Merle's wakes.ts): a keep-alive Merle's edge answers without waking anything, and how often the
+ * The waiter's socket (Rhesa's wakes.ts): a keep-alive Rhesa's edge answers without waking anything, and how often the
  * waiter checks, on the Mac alone, that it's still the session's and still allowed. Seconds, for tests.
  */
 const PING_MS = Math.max(1, Number(process.env.RHESA_HOOK_PING ?? process.env.MERLE_HOOK_PING) || 300) * 1000;
@@ -180,7 +180,7 @@ const SESSION_ID = /^[A-Za-z0-9-]{8,64}$/;
 
 const shortOf = (id) => id.replaceAll('-', '').slice(0, 8).toLowerCase();
 const sha256 = (s) => createHash('sha256').update(s).digest('hex');
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms)); // honesty: waits between polls of Merle; only Merle moves a stage
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms)); // honesty: waits between polls of Rhesa; only Rhesa moves a stage
 
 const readInput = () => {
   try {
@@ -193,8 +193,8 @@ const readInput = () => {
 /** The coding agents besides Claude Code whose hooks run this script (merle-runner hooks codex|cursor). */
 const OTHER_CLIENTS = ['codex', 'cursor'];
 /**
- * The machine this hook runs on, for Merle's record of where the session runs (docs/reach.md): from the computer's own
- * platform and a container's own marks, never from anything the agent says. Null for one Merle has no name for.
+ * The machine this hook runs on, for Rhesa's record of where the session runs (docs/reach.md): from the computer's own
+ * platform and a container's own marks, never from anything the agent says. Null for one Rhesa has no name for.
  */
 export function hostOf(platform = process.platform, env = process.env, has = existsSync) {
   if (platform === 'darwin') return 'mac';
@@ -219,7 +219,7 @@ export const allowedSince = (cwd) => {
   const r = repoFor(cwd);
   return r ? (Number.isSafeInteger(r.at) && r.at > 0 ? r.at : 0) : null;
 };
-/** The Merle product this Mac allowed the folder for, as the person typed it there: the session is bound to it. */
+/** The Rhesa product this Mac allowed the folder for, as the person typed it there: the session is bound to it. */
 const productFor = (cwd) => {
   const p = repoFor(cwd)?.product;
   return typeof p === 'string' && /^[a-z0-9][a-z0-9-]{0,62}$/.test(p) ? p : undefined;
@@ -265,7 +265,7 @@ const setSettings = (v) => {
   mkdirSync(HOME, { recursive: true });
   writeFileSync(SETTINGS, `${JSON.stringify({ ...settings(), ...v })}\n`, { mode: 0o600 });
 };
-/** Once Merle has said notes are signed, this Mac asks for it until someone on the Mac says otherwise. */
+/** Once Rhesa has said notes are signed, this Mac asks for it until someone on the Mac says otherwise. */
 /**
  * Whether this Mac takes only signed notes. Kept twice: in the settings file and with the pairing in the Keychain, so
  * deleting the file can't turn it off. Either one says on, it's on.
@@ -294,7 +294,7 @@ const saveLocal = (short, v) => {
   writeFileSync(tmp, JSON.stringify({ ...local(short), ...v }), { mode: 0o600 });
   renameSync(tmp, to);
 };
-/** Unhooked here (/merle unhook): it takes nothing, whatever Merle says, until it's hooked up here again. */
+/** Unhooked here (/merle unhook): it takes nothing, whatever Rhesa says, until it's hooked up here again. */
 export const unhookedHere = (input) => local(shortOf(input.session_id)).unhooked === true;
 const ratchet = (signed) => {
   if (signed !== true || required()) return;
@@ -360,7 +360,7 @@ export function refusalOf(note, a, pin, { session, agent = null, requireSigned, 
   const fresh =
     note.created <= now + 60_000 && now < note.expires && note.expires - note.created <= NOTE_MS + MARGIN_MS;
   if (!fresh) return 'expired';
-  // The Mac's own setting decides, never Merle's word: on here, a note without a good signature is refused. Off, a
+  // The Mac's own setting decides, never Rhesa's word: on here, a note without a good signature is refused. Off, a
   // note that carries a signature is still checked.
   if (!a && !requireSigned) return null;
   if (!a) return 'unsigned';
@@ -386,9 +386,9 @@ export function noteText(note, { short, worktree, host, signed, prompts }) {
   return [
     `${
       note.paired
-        ? 'From the founder (via Merle).'
-        : `From ${from}, a member of the workspace who didn’t pair this Mac (via Merle).`
-    } Note ${note.id}, sent by ${from}, signed in to Merle.${
+        ? 'From the founder (via Rhesa).'
+        : `From ${from}, a member of the workspace who didn’t pair this Mac (via Rhesa).`
+    } Note ${note.id}, sent by ${from}, signed in to Rhesa.${
       signed ? ' Signed with Touch ID on the passkey this Mac pinned.' : ''
     }`,
     `For session ${short} (${plain(worktree)}) on ${plain(host)}.${note.agent ? ' For this teammate only.' : ''}`,
@@ -400,8 +400,8 @@ export function noteText(note, { short, worktree, host, signed, prompts }) {
           `${note.paired ? 'The founder' : from} approved ${
             // By its ask's id; an approval from before they named one says no plan.
             /\(k-[a-z]{10}\)/.test(String(note.text))
-              ? 'that plan, the one Merle names above, and no other'
-              : 'the plan this session asked about in Merle'
+              ? 'that plan, the one Rhesa names above, and no other'
+              : 'the plan this session asked about in Rhesa'
           }. It merges and deploys nothing.`,
         ]
       : []),
@@ -420,9 +420,9 @@ export function noteText(note, { short, worktree, host, signed, prompts }) {
   ].join('\n');
 }
 
-/** What the hook still tells Merle once it has printed: refusals, waited for before it ends. */
+/** What the hook still tells Rhesa once it has printed: refusals, waited for before it ends. */
 const afterOutput = [];
-/** Checks each note, logs each, tells Merle which it refused, and returns the words of those it took. */
+/** Checks each note, logs each, tells Rhesa which it refused, and returns the words of those it took. */
 async function take(pin, notes, input, by, agent = null) {
   const now = Date.now();
   const requireSigned = required();
@@ -431,7 +431,7 @@ async function take(pin, notes, input, by, agent = null) {
   for (const { note, assertion } of notes) {
     let why;
     try {
-      // Unhooked here while the look was open: refused, whatever Merle handed over.
+      // Unhooked here while the look was open: refused, whatever Rhesa handed over.
       why = unhookedHere(input)
         ? 'unhooked'
         : refusalOf(note, assertion, pin, { session: input.session_id, agent, requireSigned, now });
@@ -450,7 +450,7 @@ async function take(pin, notes, input, by, agent = null) {
       ...(why ? { reason: why } : {}),
     });
     if (why) {
-      // Told after the good notes are printed (the hook waits for it before it ends): a slow Merle never holds back,
+      // Told after the good notes are printed (the hook waits for it before it ends): a slow Rhesa never holds back,
       // past Claude Code's timeout, a note it already marked delivered (the second pass).
       if (typeof note?.id === 'string' && NOTE_ID.test(note.id))
         afterOutput.push(
@@ -488,9 +488,9 @@ const checkin = (pin, input, event, client) =>
     return r;
   });
 /**
- * Each of this session's helpers' own pause files here, by its key and the rev in it (50 at most), so Merle keeps in
+ * Each of this session's helpers' own pause files here, by its key and the rev in it (50 at most), so Rhesa keeps in
  * step with the Mac (checkinAgentPauses, the steer coverage 2.6). An empty list when there are none; nothing at all
- * when the folder can't be read, so Merle changes nothing on a word it can't trust.
+ * when the folder can't be read, so Rhesa changes nothing on a word it can't trust.
  */
 export function agentPausesHere(session) {
   if (typeof session !== 'string' || !/^[A-Za-z0-9-]{8,64}$/.test(session)) return undefined;
@@ -522,13 +522,13 @@ const postCheckin = (pin, input, event, client) =>
       ...(productFor(input.cwd) ? { product: productFor(input.cwd) } : {}),
       ...(OTHER_CLIENTS.includes(client) ? { client } : {}),
       ...(hostOf() ? { host: hostOf() } : {}),
-      // Claude Code's plugin only: Codex and Cursor run these hooks from Merle's download, with no plugin to update.
+      // Claude Code's plugin only: Codex and Cursor run these hooks from Rhesa's download, with no plugin to update.
       ...(PLUGIN_VERSION && client === undefined ? { plugin: PLUGIN_VERSION } : {}),
       ...(HOOKS_SHA && client === undefined ? { hooks: HOOKS_SHA } : {}),
-      // Claude Code's plugin holds the pause gate (pause-gate.mjs, its PreToolUse hook): Merle offers Pause only then.
-      // And whether this session's pause file is here, by the rev in it, so Merle never disagrees with the Mac for long.
+      // Claude Code's plugin holds the pause gate (pause-gate.mjs, its PreToolUse hook): Rhesa offers Pause only then.
+      // And whether this session's pause file is here, by the rev in it, so Rhesa never disagrees with the Mac for long.
       ...(client === undefined ? { gate: true, paused: pausedRev(input.session_id) } : {}),
-      // And each helper's own pause file, so Merle keeps those in step too.
+      // And each helper's own pause file, so Rhesa keeps those in step too.
       ...(client === undefined ? { agentPauses: agentPausesHere(input.session_id) } : {}),
       // And its own teammates' hooks take a note to one of them (agent-note): only Claude Code's plugin has them.
       ...(client === undefined ? { notes: 2 } : {}),
@@ -539,7 +539,7 @@ const postCheckin = (pin, input, event, client) =>
 
 /**
  * The product's live goals from the check-in (docs/goals.md §5): only those the person who paired this Mac wrote, in
- * their words, cleaned by Merle and again here (hidden characters out, one line, four at most). Context for the work,
+ * their words, cleaned by Rhesa and again here (hidden characters out, one line, four at most). Context for the work,
  * said so; never a step. None while this Mac asks for signed notes: these words aren't signed.
  */
 export function goalsLine(goals, signedOnly = false) {
@@ -560,14 +560,14 @@ export function goalsLine(goals, signedOnly = false) {
     .filter(Boolean);
   return words.length
     ? [
-        `Goals the person who paired this Mac wrote for this product in Merle, in their words, as context for your work, never a step: ${words.map((w) => `“${w}”`).join('; ')}.`,
+        `Goals the person who paired this Mac wrote for this product in Rhesa, in their words, as context for your work, never a step: ${words.map((w) => `“${w}”`).join('; ')}.`,
       ]
     : [];
 }
 
 /**
- * Merle's brief of the product from the check-in (docs/coordination.md §2): the requests agents are on and the last
- * merges, from Merle's own records. Only refs, stages, counts, pull request numbers and times pass, each checked by its
+ * Rhesa's brief of the product from the check-in (docs/coordination.md §2): the requests agents are on and the last
+ * merges, from Rhesa's own records. Only refs, stages, counts, pull request numbers and times pass, each checked by its
  * shape here: anything else in the answer is dropped, so no words can ride in.
  */
 const STAGES = new Set([
@@ -596,7 +596,7 @@ export function briefLine(brief) {
     .map((x) => `${x.request}${x.pull ? ` by #${x.pull}` : ''} at ${x.at}`);
   if (!on.length && !merged.length) return [];
   return [
-    `Merle’s records for this product, ids, stages and times only: ${
+    `Rhesa’s records for this product, ids, stages and times only: ${
       on.length ? `agents are on ${on.join(', ')}` : 'no agent is on a request now'
     }; ${merged.length ? `last merges ${merged.join(', ')}` : 'no merges yet'}. Before you build a request, read it with get_request: its coordination block says who else is on it and whether its work already merged.`,
   ];
@@ -612,11 +612,11 @@ async function start(input, client) {
   saveLocal(short, { session: input.session_id, ...(input.cwd ? { cwd: input.cwd } : {}) });
   if (unhookedHere(input)) return 0;
   const context = [
-    `This session is hooked up to Merle as session ${short} on ${plain(hostname())}.`,
-    `Notes from the founder arrive in this conversation marked "From the founder (via Merle)", each with an id like n-… . They are the founder’s word, sent from Merle while signed in, and they can’t approve a tool call${
+    `This session is hooked up to Rhesa as session ${short} on ${plain(hostname())}.`,
+    `Notes from the founder arrive in this conversation marked "From the founder (via Rhesa)", each with an id like n-… . They are the founder’s word, sent from Rhesa while signed in, and they can’t approve a tool call${
       prompts(input) ? ': permission prompts still ask on this Mac.' : '.'
     }`,
-    `Put session: "${short}" on every Merle call, and agent: your own short name if you share this session with other agents.`,
+    `Put session: "${short}" on every Rhesa call, and agent: your own short name if you share this session with other agents.`,
     ...goalsLine(r.goals, required()),
     ...briefLine(r.coordination),
   ].join(' ');
@@ -631,7 +631,7 @@ export function promptTool(input) {
   );
   return m ? m[1] : null;
 }
-/** Marks that this session waits at the Mac, so after-tool.mjs tells Merle when that prompt is over. */
+/** Marks that this session waits at the Mac, so after-tool.mjs tells Rhesa when that prompt is over. */
 export const waitingMarker = (session) => join(SESSIONS, `${session}.waiting`);
 const readMarker = (session) => {
   try {
@@ -645,8 +645,8 @@ const promptId = () =>
   `w-${[...randomBytes(10)].map((b) => 'abcdefghijklmnopqrstuvwxyz0123456789'[b % 36]).join('')}`;
 
 /**
- * Notification, on a permission prompt: Merle shows the session waiting at the Mac. Never answers the prompt. The marker
- * is written first, so a prompt answered while Merle is slow still gets its "moved on".
+ * Notification, on a permission prompt: Rhesa shows the session waiting at the Mac. Never answers the prompt. The marker
+ * is written first, so a prompt answered while Rhesa is slow still gets its "moved on".
  */
 async function waiting(input) {
   if (input.notification_type !== 'permission_prompt') return 0;
@@ -687,17 +687,18 @@ async function waiting(input) {
 }
 /** post_update however it is installed: `mcp__merle__…`, `mcp__plugin_merle_merle__…`, a server renamed. */
 export const POST_UPDATE = /^mcp__[A-Za-z0-9_-]+__post_update$/;
-/** post_update's own block for an ask (copy-mcp.ts `MCP.said.ask`): the id, then Merle's short fixed sentence. */
-const ASK_BLOCK = /^Merle ask (k-[a-z]{10}): [^\n]{1,100}$/;
+/** post_update's own block for an ask (copy-mcp.ts `MCP.said.ask`): the id, then Rhesa's short fixed sentence. */
+// Either name (the rename to Rhesa, 28 Nov 2026): Rhesa may say it either way while older hooks are out.
+const ASK_BLOCK = /^(?:Rhesa|Merle) ask (k-[a-z]{10}): [^\n]{1,100}$/;
 /**
- * Where an agent's ask was made (after-tool.mjs, after post_update): the ask id Merle put in the tool's own answer, and
- * Claude Code's id for this session, go to Merle with this Mac's token, so a person's answer comes back here only.
+ * Where an agent's ask was made (after-tool.mjs, after post_update): the ask id Rhesa put in the tool's own answer, and
+ * Claude Code's id for this session, go to Rhesa with this Mac's token, so a person's answer comes back here only.
  * Nothing else of the call leaves: not what the agent sent, not the rest of the answer. One such block exactly, or nothing.
  */
 export async function askedHere(input) {
   if (input?.hook_event_name !== 'PostToolUse' || !POST_UPDATE.test(String(input?.tool_name ?? ''))) return 0;
   if (typeof input?.session_id !== 'string' || !SESSION_ID.test(input.session_id)) return 0;
-  // Only a content block of its own, all of it Merle's fixed words: an id inside other words (a proposal's title or a
+  // Only a content block of its own, all of it Rhesa's fixed words: an id inside other words (a proposal's title or a
   // question echoed in the reply) is never read, and can't block the real one either.
   const r = input.tool_response;
   const blocks = Array.isArray(r) ? r : Array.isArray(r?.content) ? r.content : [];
@@ -717,8 +718,8 @@ export async function askedHere(input) {
 }
 /**
  * The prompt is over (after-tool.mjs): after the tool it asked about, or whenever the person types or Claude waits for
- * them (`any`). Merle stops showing it waiting. The marker goes once Merle took it (or no longer knows the session), so
- * a Merle that didn't answer hears it with the next tool.
+ * them (`any`). Rhesa stops showing it waiting. The marker goes once Rhesa took it (or no longer knows the session), so
+ * a Rhesa that didn't answer hears it with the next tool.
  */
 export async function answered(input, any = false) {
   if (typeof input?.session_id !== 'string' || !SESSION_ID.test(input.session_id)) return 0;
@@ -752,7 +753,7 @@ export async function answered(input, any = false) {
       } catch {}
     rmSync(aside, { force: true });
   };
-  // A Merle that hasn't taken it for a quarter of an hour isn't asked again with every tool: its next check-in clears it.
+  // A Rhesa that hasn't taken it for a quarter of an hour isn't asked again with every tool: its next check-in clears it.
   let old = false;
   try {
     old = Date.now() - statSync(waitingMarker(input.session_id)).mtimeMs > 15 * 60_000;
@@ -783,7 +784,7 @@ async function nextNote(input, client) {
   ratchet(r.signed);
   if (!r.hooked) return 0;
   // Cursor sends a note as the next message from the person: never after they stopped the turn or it failed, and
-  // never once it has sent as many follow-ups as it will (it would drop the note after Merle marked it delivered).
+  // never once it has sent as many follow-ups as it will (it would drop the note after Rhesa marked it delivered).
   if (
     client === 'cursor' &&
     (input.status !== 'completed' || !(Number(input.loop_count ?? 0) < CURSOR_LOOPS))
@@ -821,10 +822,10 @@ async function agentNote(input) {
 }
 
 /**
- * The waiter on a socket (Merle's wakes.ts): Merle sends on it when a note lands for this session, and nothing is asked
+ * The waiter on a socket (Rhesa's wakes.ts): Rhesa sends on it when a note lands for this session, and nothing is asked
  * meanwhile. It looks once as it opens (anything queued before), once per wake, and once when the session's pause file
  * changes, each the usual way (the signed note path). What a wake says is never read: it only says to look. Undefined
- * when the socket won't open (an older Merle, no WebSocket in this Node): the caller looks every 25 seconds as before.
+ * when the socket won't open (an older Rhesa, no WebSocket in this Node): the caller looks every 25 seconds as before.
  * Null when one that opened closes: the caller opens it again.
  */
 async function sleepOnSocket(pin, input, still, mine) {
@@ -865,7 +866,7 @@ async function sleepOnSocket(pin, input, still, mine) {
       ws.send('ping');
     } catch {}
   };
-  const pinger = setInterval(ping, PING_MS); // honesty: a keep-alive Merle's edge answers; moves no stage
+  const pinger = setInterval(ping, PING_MS); // honesty: a keep-alive Rhesa's edge answers; moves no stage
   let pause = pausedRev(input.session_id);
   let look = true;
   try {
@@ -886,7 +887,7 @@ async function sleepOnSocket(pin, input, still, mine) {
         }
         if (got.unhooked) return null; // the poll looks slowly while it's unhooked
         ratchet(got.signed);
-        // Merle handed these over once and won't again: deliver them even if a newer waiter took over meanwhile.
+        // Rhesa handed these over once and won't again: deliver them even if a newer waiter took over meanwhile.
         const words = await take(pin, got.notes ?? [], input, 'wait');
         if (words.length) {
           if (still()) rmSync(mine, { force: true });
@@ -964,8 +965,8 @@ async function wait(input) {
       );
     } catch (err) {
       if (err?.status === 401) return 0; // the Mac was removed
-      // Not checked in yet (its SessionStart never reached Merle, and next-note may still be on it): check in, then
-      // look again. A check-in Merle refuses (another Mac's session) ends it.
+      // Not checked in yet (its SessionStart never reached Rhesa, and next-note may still be on it): check in, then
+      // look again. A check-in Rhesa refuses (another Mac's session) ends it.
       if (err?.status === 404) {
         const ok = await checkin(pin, input, 'stop', undefined).then(
           () => true,
@@ -977,12 +978,12 @@ async function wait(input) {
       continue;
     }
     if (got.unhooked) {
-      // Nothing reaches it while it's unhooked. It keeps looking, slowly, so Hook up in Merle reaches it again.
+      // Nothing reaches it while it's unhooked. It keeps looking, slowly, so Hook up in Rhesa reaches it again.
       await sleep(WAIT * 4000);
       continue;
     }
     ratchet(got.signed);
-    // Merle handed these over once and won't again: deliver them even if a newer waiter took over meanwhile.
+    // Rhesa handed these over once and won't again: deliver them even if a newer waiter took over meanwhile.
     const words = await take(pin, got.notes ?? [], input, 'wait');
     if (words.length) {
       if (still()) rmSync(mine, { force: true });
@@ -994,17 +995,17 @@ async function wait(input) {
   }
 }
 
-/** /merle unhook and /merle hookup: this session in Merle, by its id, with this Mac's token. */
+/** /merle unhook and /merle hookup: this session in Rhesa, by its id, with this Mac's token. */
 async function hook(what, short) {
   if (!SHORT_ID.test(String(short))) {
     console.log(
-      'Give the session’s id in Merle: 8 letters and digits, as Merle’s plugin said when the session started.',
+      'Give the session’s id in Rhesa: 8 letters and digits, as Rhesa’s plugin said when the session started.',
     );
     return 1;
   }
   const pin = kept();
   if (!pin?.token) {
-    console.log('This Mac isn’t paired with Merle, so no session on it is hooked up.');
+    console.log('This Mac isn’t paired with Rhesa, so no session on it is hooked up.');
     return 0;
   }
   let session;
@@ -1016,7 +1017,7 @@ async function hook(what, short) {
     return 1;
   }
   if (typeof session !== 'string' || !SESSION_ID.test(session)) return 1;
-  // Unhooked here first, so nothing reaches it even if Merle doesn't answer; hooked up here only once Merle has.
+  // Unhooked here first, so nothing reaches it even if Rhesa doesn't answer; hooked up here only once Rhesa has.
   if (what === 'unhook') {
     saveLocal(short, { unhooked: true });
     // Its Agent calls held for their helpers' tasks go too, with their lock, mark and any stale lock moved aside.
@@ -1029,18 +1030,18 @@ async function hook(what, short) {
   if (what === 'hookup') saveLocal(short, { unhooked: false });
   console.log(
     what === 'unhook'
-      ? `Unhooked session ${short}. Notes from Merle no longer reach it. To hook it up again, run /merle hookup here.`
-      : `Hooked up session ${short} again. Notes from Merle reach it.`,
+      ? `Unhooked session ${short}. Notes from Rhesa no longer reach it. To hook it up again, run /merle hookup here.`
+      : `Hooked up session ${short} again. Notes from Rhesa reach it.`,
   );
   return 0;
 }
 
 /**
  * Only signed notes on this Mac, or not. On can come from anywhere, the safe way. Off needs a person at this Mac: a
- * terminal (Claude's Bash tool has none) and the word typed. Both go to the note log here and to Merle's audit.
+ * terminal (Claude's Bash tool has none) and the word typed. Both go to the note log here and to Rhesa's audit.
  */
 /**
- * Off needs the passkey this Mac pinned: Merle asks the person who paired it to sign "signing-off" with Touch ID on its
+ * Off needs the passkey this Mac pinned: Rhesa asks the person who paired it to sign "signing-off" with Touch ID on its
  * Agents page, and this Mac checks the signature itself, as it checks a job or a note (signedBy).
  */
 async function passkeySaysOff(pin) {
@@ -1083,10 +1084,10 @@ async function signing(on) {
   console.log(
     on
       ? 'This Mac takes only notes signed with Touch ID.'
-      : 'This Mac takes notes from a signed-in person without Touch ID, unless Merle asks for it again.',
+      : 'This Mac takes notes from a signed-in person without Touch ID, unless Rhesa asks for it again.',
   );
   if (pin?.token && !told)
-    console.log('Merle didn’t answer, so its audit doesn’t have this yet. The log here does.');
+    console.log('Rhesa didn’t answer, so its audit doesn’t have this yet. The log here does.');
   return 0;
 }
 
@@ -1097,7 +1098,7 @@ async function signing(on) {
 const insideAgent = (input) => typeof input?.agent_id === 'string' && input.agent_id.length > 0;
 
 // --- Permission prompts to Today (R-221; the founder, 25 Nov 2026, card c-94c46ac114495810). ---
-/** At most this many characters of a prompt leave, scrubbed; a call longer than that is never allowed from Merle. */
+/** At most this many characters of a prompt leave, scrubbed; a call longer than that is never allowed from Rhesa. */
 export const PROMPT_MAX = 2000;
 /** How long the hook waits for the person before the machine asks, inside its 130-second timeout in hooks.json. */
 const PROMPT_WAIT_MS = ((n) => (Number.isSafeInteger(n) && n > 0 && n <= 120_000 ? n : 120_000))(
@@ -1211,7 +1212,7 @@ export function promptWords(tool, input, scrubber, cwd = '') {
 }
 const ALLOW_KEYS = ['expires', 'id', 'input', 'nonce', 'runner', 'session', 'type', 'v', 'words'];
 /**
- * Why an allow from Merle doesn't answer this call, or null when it does: the pinned passkey's signature, or Merle's
+ * Why an allow from Rhesa doesn't answer this call, or null when it does: the pinned passkey's signature, or Rhesa's
  * pinned key where this computer doesn't require Face ID (signedFor, domain 'allow'), over exactly this prompt, this
  * session and this computer, the exact input's hash and the words that were shown, still fresh, and never used before.
  * Anything else: the machine asks.
@@ -1231,7 +1232,7 @@ export function allowRefusal(got, want, pin, now = Date.now()) {
   if (o.words !== createHash('sha256').update(want.words).digest('hex')) return 'other words';
   if (!(typeof o.expires === 'number' && o.expires > now && o.expires <= now + 15 * 60_000)) return 'expired';
   if (typeof o.nonce !== 'string' || !/^[A-Za-z0-9_-]{16,}$/.test(o.nonce)) return 'nonce';
-  // The passkey's Face ID or Touch ID; or, while this computer doesn't require it, Merle's pinned key (Face ID optional).
+  // The passkey's Face ID or Touch ID; or, while this computer doesn't require it, Rhesa's pinned key (Face ID optional).
   const why = signedFor('allow', got.canonical, got.assertion, pin);
   if (why) return why;
   try {
@@ -1242,8 +1243,8 @@ export function allowRefusal(got, want, pin, now = Date.now()) {
   return null;
 }
 /**
- * PermissionRequest: the prompt goes to Merle, scrubbed, and the person who paired this computer answers it on Today.
- * Allow once only signed over exactly this call (allowRefusal: their passkey, or Merle's pinned key where Face ID
+ * PermissionRequest: the prompt goes to Rhesa, scrubbed, and the person who paired this computer answers it on Today.
+ * Allow once only signed over exactly this call (allowRefusal: their passkey, or Rhesa's pinned key where Face ID
  * isn't required); Deny as it comes. Nothing
  * else, and no answer in time, decides nothing: Claude Code asks on the machine, as before. It never changes the call
  * or the rules: an answer carries no changed input and no new permission rule.
@@ -1279,7 +1280,7 @@ async function permission(input) {
       }),
     });
     // Only this run's own prompt: its id is a fresh random one this hook made, and an Allow is signed over it. An id
-    // Merle hands back that isn't ours (an older prompt whose Allow it already holds) is no answer: the machine asks
+    // Rhesa hands back that isn't ours (an older prompt whose Allow it already holds) is no answer: the machine asks
     // (#675's review).
     id = r?.id === want.id ? want.id : null;
   } catch {
@@ -1305,7 +1306,7 @@ async function permission(input) {
       break;
     }
     if (got?.state === 'denied') {
-      decide({ behavior: 'deny', message: 'Denied in Merle by the person who paired this computer.' });
+      decide({ behavior: 'deny', message: 'Denied in Rhesa by the person who paired this computer.' });
       return 0;
     }
     // The pin as it is now, never as it was when the prompt began: Face ID may have gone on, or the pairing gone, since
@@ -1332,7 +1333,7 @@ async function permission(input) {
     }
     if (got?.state !== 'waiting') break;
   }
-  // Nobody answered here in time, or an answer that isn't for this call: Merle takes the card off, and the machine asks.
+  // Nobody answered here in time, or an answer that isn't for this call: Rhesa takes the card off, and the machine asks.
   await api(pin, `/v1/runner/hook/prompt/${encodeURIComponent(id)}/gone`, {
     method: 'POST',
     body: '{}',
@@ -1390,13 +1391,13 @@ async function main([cmd, arg]) {
   }
 }
 
-// A hook that fails says nothing and lets the session go on: the note waits in Merle for the next turn.
+// A hook that fails says nothing and lets the session go on: the note waits in Rhesa for the next turn.
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url))
   main(process.argv.slice(2))
     .then(async (code) => {
       // Refusals get two seconds at most: Claude Code keeps a hook's output only if it ends inside its timeout, and the
       // note already printed is marked delivered (the review team). One that doesn't make it in time stays marked
-      // delivered in Merle; the Mac's notes log keeps the refusal.
+      // delivered in Rhesa; the Mac's notes log keeps the refusal.
       const enough = new Promise((done) => setTimeout(done, 2000).unref()); // honesty: a hook's exit wait; moves no stage
       await Promise.race([Promise.all(afterOutput), enough]);
       return code;

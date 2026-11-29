@@ -1,15 +1,15 @@
 {
   "name": "merle",
-  "description": "Merle's plugin for Claude Code.",
+  "description": "Rhesa's plugin for Claude Code.",
   "owner": {
-    "name": "Merle"
+    "name": "Rhesa"
   },
   "plugins": [
     {
       "name": "merle",
       "source": "./",
-      "description": "Add Merle's feedback button to your app on a branch, and connect your coding agent to what customers report.",
-      "version": "0.1.234"
+      "description": "Add Rhesa's feedback button to your app on a branch, and connect your coding agent to what customers report.",
+      "version": "0.1.240"
     }
   ]
 }
