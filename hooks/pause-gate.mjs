@@ -132,7 +132,7 @@ const helperPolite = (session, agent) => {
 };
 
 const WHY =
-  'Paused from Rhesa by the person who paired this Mac. No tool runs until they press Resume in Rhesa.';
+  'Paused from Rhesa by the person who paired this Mac. No tool runs until they press Resume on this session in Rhesa, under Agents.';
 /** What Claude Code reads back at the first refusal: the tool refused, and end the turn now. */
 export const FIRST = {
   hookSpecificOutput: {

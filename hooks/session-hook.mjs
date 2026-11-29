@@ -54,10 +54,13 @@ import {
   passkeySays,
   pausedRev,
   LOG as RUNNER_LOG,
+  refreshInstalled,
   repoFor,
+  serviceStale,
   signedBy,
   signedFor,
   signingRequired,
+  staleLine,
 } from '../runner/merle-runner.mjs';
 
 // Each setting under either name, Rhesa's or Merle's as it was until 28 Nov 2026: one set both ways that disagrees stops
@@ -120,13 +123,19 @@ export function hooksFilesOf(dir) {
  * version moved. deploy.sh works out the published one with this same function.
  */
 export function hooksShaOf(dir) {
+  return hooksSumOf(dir).sha;
+}
+/** The same sum, with the bytes it hashed by each file's path in the plugin: each file read once (refreshInstalled). */
+export function hooksSumOf(dir) {
   const root = resolve(dir, '..');
   const h = createHash('sha256');
-  for (const f of hooksFilesOf(dir))
-    h.update(`${f}\0`)
-      .update(readFileSync(join(root, f)))
-      .update('\0');
-  return h.digest('hex').slice(0, 16);
+  const files = new Map();
+  for (const f of hooksFilesOf(dir)) {
+    const bytes = readFileSync(join(root, f));
+    files.set(f, bytes);
+    h.update(`${f}\0`).update(bytes).update('\0');
+  }
+  return { sha: h.digest('hex').slice(0, 16), files };
 }
 const HOOKS_SHA = (() => {
   try {
@@ -602,11 +611,31 @@ export function briefLine(brief) {
   ];
 }
 
+const serviceStaleHere = () => {
+  try {
+    return serviceStale();
+  } catch {
+    return false;
+  }
+};
+
 async function start(input, client) {
   const pin = ready(input);
   if (!pin) return 0;
   const r = await checkin(pin, input, 'start', client);
   ratchet(r.signed);
+  // This Mac's installed runner follows this plugin's, once Rhesa says this copy is the one it published (refreshInstalled).
+  let refreshed = null;
+  if (client === undefined && r.published)
+    try {
+      const sum = hooksSumOf(dirname(fileURLToPath(import.meta.url)));
+      refreshed = refreshInstalled({
+        published: r.published,
+        hooksSha: sum.sha,
+        hookBytes: sum.files.get(join('hooks', 'session-hook.mjs')),
+        runnerBytes: sum.files.get(join('runner', 'merle-runner.mjs')),
+      });
+    } catch {}
   if (!r.hooked) return 0;
   const short = shortOf(input.session_id);
   saveLocal(short, { session: input.session_id, ...(input.cwd ? { cwd: input.cwd } : {}) });
@@ -618,6 +647,10 @@ async function start(input, client) {
     }`,
     `Put session: "${short}" on every Rhesa call, and agent: your own short name if you share this session with other agents.`,
     ...goalsLine(r.goals, required()),
+    // The installed copy is this plugin's, but the service from an older install takes it only at its next login.
+    ...((refreshed === 'updated' || refreshed === 'current') && serviceStaleHere()
+      ? [`Rhesa's runner: ${staleLine()}`]
+      : []),
     ...briefLine(r.coordination),
   ].join(' ');
   process.stdout.write(`${JSON.stringify(outputOf(client, 'SessionStart', context))}\n`);

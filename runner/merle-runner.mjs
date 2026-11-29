@@ -13,7 +13,7 @@
 //
 // It also carries a hooked-up session's pause from Rhesa to this Mac (docs/sessions.md, Pause): the session's own pause
 // file, which the plugin's PreToolUse hook (hooks/pause-gate.mjs) reads before every tool. A pause only stops work.
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { verify as checkSig, createHash, createPublicKey } from 'node:crypto';
 import {
   appendFileSync,
@@ -2014,13 +2014,76 @@ export const expectedFingerprint = (s) => {
 };
 
 /**
+ * The page that pairs this computer, its code after the # for the page to fill in (/hookup#code=…), on the Rhesa it
+ * talks to; null for a code that isn't the shape Rhesa makes. The page sends nothing until the person presses Pair.
+ */
+export const pairLink = (code, origin = MERLE) => {
+  if (typeof code !== 'string' || !/^[A-HJ-NP-Z2-9]{5}-[A-HJ-NP-Z2-9]{5}$/.test(code)) return null;
+  try {
+    const u = new URL('/hookup', origin);
+    if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
+    // After the #, so the code never reaches a server's log or a sign-in link: the page reads it in the browser.
+    u.hash = `code=${code}`;
+    return u.href;
+  } catch {
+    return null;
+  }
+};
+
+/** xdg-open's full path in PATH's absolute folders, or null. */
+const xdgOpen = (path, has) => {
+  for (const d of absolutePath(path).split(':'))
+    if (d && has(join(d, 'xdg-open'))) return join(d, 'xdg-open');
+  return null;
+};
+const isFile = (f) => {
+  try {
+    return statSync(f).isFile();
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Opens a link in the person's browser: `open` on a Mac, `xdg-open` on Linux with a display; false anywhere else, over
+ * SSH (the browser would open on another screen, or not at all), or when it couldn't start, and the link is only
+ * printed. Started on its own (detached, its output ignored, never waited for), so the browser it opens lives on.
+ * Only ever pairLink's https or http address, as one argument.
+ */
+export function openBrowser(
+  url,
+  platform = process.platform,
+  env = process.env,
+  launch = spawn,
+  has = isFile,
+) {
+  if (!/^https?:\/\//.test(url) || env.SSH_CONNECTION || env.SSH_TTY) return false;
+  // `open` by its own path; xdg-open only from PATH's absolute folders, never one a repo put there.
+  const cmd =
+    platform === 'darwin'
+      ? '/usr/bin/open'
+      : platform === 'linux' && (env.DISPLAY || env.WAYLAND_DISPLAY)
+        ? xdgOpen(env.PATH, has)
+        : null;
+  if (!cmd) return false;
+  try {
+    const child = launch(cmd, [url], { detached: true, stdio: 'ignore' });
+    child.on?.('error', () => {});
+    child.unref?.();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/**
  * Pairs this computer. The fingerprint shown is the one computed here from the key Rhesa sent, never Rhesa's own word
  * for it: if Rhesa's differs, the key isn't the passkey's and nothing is kept. Nothing is kept without `y` either, or,
  * with no terminal to type it in (a server, a container), without `expect`: the fingerprint the person read in Rhesa for
  * their passkey, given before anything is asked (`pair --expect <fingerprint>`). Their passkey signs on their own
  * device, so nothing here needs Touch ID.
  */
-export async function pair(answer = ask, say = console.log, expect = null) {
+export async function pair(answer = ask, say = console.log, expect = null, browse = null) {
   const want = expect === null || expect === undefined ? null : expectedFingerprint(expect);
   if (expect !== null && expect !== undefined && !want)
     throw Error('That isn’t a passkey’s fingerprint: 32 letters and digits, as Rhesa shows it in fours.');
@@ -2031,18 +2094,25 @@ export async function pair(answer = ask, say = console.log, expect = null) {
     })
   ).json();
   if (!start.code) throw Error('Rhesa didn’t give a pairing code.');
+  // One line: the page that pairs it, opened in the browser where it can be (`browse`), its code filled in there.
+  const link = pairLink(start.code);
+  if (!link) throw Error('Rhesa didn’t give a pairing code.');
+  const opened = !!browse && browse(link) === true;
   say(
-    `\nIn Rhesa, open Sessions, then Pair your Mac, and enter this code:\n\n    ${printable(start.code)}\n`,
+    opened
+      ? `\nTo pair ${HERE}, press Pair on the Rhesa page that just opened (this waits 15 minutes): ${link}\n`
+      : `\nTo pair ${HERE}, open this and press Pair (this waits 15 minutes): ${link}\n`,
   );
-  say('Waiting for you to confirm it with your passkey (15 minutes)…');
   for (let t = Date.now(); Date.now() - t < 15 * 60_000; await sleep(2000)) {
     // A slow answer is asked again with the next poll, never the end of the wait.
     const r = await fetch(`${MERLE}/v1/runner/pair/${start.id}`, {
       headers: { 'x-pairing-secret': start.secret },
       signal: AbortSignal.timeout(API_MS),
     })
-      .then((x) => x.json())
+      .then((x) => (x.status === 404 ? { gone: true } : x.json()))
       .catch((err) => (err?.name === 'TimeoutError' ? {} : Promise.reject(err)));
+    // The code ran out, was used up by wrong tries or taken back: no use waiting the rest of the 15 minutes.
+    if (r.gone) throw Error(`That pairing code isn’t waiting any more. Run pair again: ${me()} pair`);
     if (r.status !== 'paired') continue;
     if (!r.token) throw Error(`This pairing was already picked up. Pair again: ${me()} pair`);
     const site = new URL(MERLE);
@@ -2080,10 +2150,8 @@ export async function pair(answer = ask, say = console.log, expect = null) {
         throw Error(
           'Rhesa didn’t say which workspace, or who entered the code. Not paired. Nothing was kept.',
         );
-      say(
-        `\nWorkspace: ${new URL(`/w/${slug}`, site).href}\nCode entered by: ${printable(by).slice(0, 120)}\n`,
-      );
-      if ((await answer('Is that your workspace, and did you enter the code? Type y to pair: ')) !== 'y') {
+      say(`\nWorkspace: ${new URL(`/w/${slug}`, site).href}\nPaired by: ${printable(by).slice(0, 120)}\n`);
+      if ((await answer('Is that your workspace, and did you press Pair? Type y to pair: ')) !== 'y') {
         say('Not paired. Nothing was kept.');
         return false;
       }
@@ -2098,7 +2166,9 @@ export async function pair(answer = ask, say = console.log, expect = null) {
         kind: 'server',
       });
       log({ event: 'paired', runner: start.id, server: server.fingerprint });
-      say(`Paired. Allow a repo next: ${me()} allow <folder> --product <product id>`);
+      say(
+        `Paired. Allow a repo next: ${me()} allow <folder> --product <product id>. The product’s id is on the first line of its page in Rhesa’s Settings.`,
+      );
       return true;
     }
     const mine = fingerprintOf(r.publicKey);
@@ -2134,7 +2204,9 @@ export async function pair(answer = ask, say = console.log, expect = null) {
       ...(server ? { serverKey: server, requireFaceId: want ? true : r.requireFaceId !== false } : {}),
     });
     log({ event: 'paired', runner: start.id, fingerprint: mine, ...(want ? { expected: true } : {}) });
-    say(`Paired. Allow a repo next: ${me()} allow <folder> --product <product id>`);
+    say(
+      `Paired. Allow a repo next: ${me()} allow <folder> --product <product id>. The product’s id is on the first line of its page in Rhesa’s Settings.`,
+    );
     return true;
   }
   throw Error(`Nobody confirmed the code in 15 minutes. Pair again: ${me()} pair`);
@@ -3446,19 +3518,30 @@ export const confirmed = (job, repo, platform = process.platform) => {
 };
 
 /** This runner's sessions still going, as `claude agents --json` says, across the allowed repos. */
-const sessionsOf = (c) => {
+/**
+ * Rhesa's runs in each allowed folder, as Claude Code lists them; null when any folder's list couldn't be read
+ * (`claude agents` failed, or said something that isn't a list). Only a list read whole says nothing runs.
+ */
+export const sessionsSeen = (c) => {
   const all = new Map();
   for (const repo of c.repos) {
+    // A folder allowed once and gone since has no runs: never a list that can't be read, forever busy.
+    if (!existsSync(repo.path)) continue;
     try {
       const list = JSON.parse(
         execFileSync(CLAUDE, ['agents', '--json', '--all', '--cwd', repo.path], { encoding: 'utf8' }),
       );
+      if (!Array.isArray(list)) return null;
       for (const s of list)
-        if (/^merle R-\d{3,9}$/.test(s.name ?? '')) all.set(`${repo.path}|${s.id}`, { ...s, repo });
-    } catch {}
+        if (/^merle R-\d{3,9}$/.test(s?.name ?? '')) all.set(`${repo.path}|${s.id}`, { ...s, repo });
+    } catch {
+      return null;
+    }
   }
   return [...all.values()];
 };
+/** The same where a folder's list it couldn't read counts as none, as taking jobs and reporting always have. */
+const sessionsOf = (c) => c.repos.flatMap((repo) => sessionsSeen({ ...c, repos: [repo] }) ?? []);
 
 /**
  * Checked again right before it starts, from the settings as they are now and the clock now: a pause, a repo taken
@@ -4147,6 +4230,11 @@ async function run() {
   watchSpool();
   for (;;) {
     const wait = await tick();
+    // A new copy installed (refreshInstalled) and nothing running: start again on it; the service brings it back.
+    if (newCopyWaiting()) {
+      log({ event: 'restarting', reason: 'a new copy is installed' });
+      process.exit(0);
+    }
     if (wait) await sleep(wait);
   }
 }
@@ -4218,11 +4306,181 @@ ExecStart=${unitWord(node)} ${unitWord(script)} ${unitWord('run')}
 Environment=${unitWord(`PATH=${absolutePath(path)}`, false)}
 Restart=always
 RestartSec=10
+KillMode=process
 
 [Install]
 WantedBy=default.target
 `;
 const plistOf = (home) => join(home, 'Library', 'LaunchAgents', `${AGENT}.plist`);
+
+/**
+ * A copy made new beside the target, then renamed over it: never written through a link left at its name. `from` is a
+ * path, or the bytes themselves when they were checked first.
+ */
+function putCopy(from, at) {
+  if (typeof from === 'string' && resolve(from) === resolve(at)) return chmodSync(at, 0o700);
+  const tmp = `${at}.${process.pid}.tmp`;
+  rmSync(tmp, { force: true });
+  writeFileSync(tmp, typeof from === 'string' ? readFileSync(from) : from, { mode: 0o700, flag: 'wx' });
+  renameSync(tmp, at);
+}
+
+/**
+ * Moves this computer's installed runner, and the session hook installed beside it, to this copy of the plugin's, so an
+ * install keeps up with the plugin without anyone running install again. The plugin's session hook calls it when a
+ * Claude Code session starts and Rhesa's check-in named the sums it published (deploy.sh), with the hooks' sum and the
+ * very bytes it hashed for it (session-hook.mjs hooksSumOf): the runner's and the session hook's own.
+ * - Only an install that's there: never a first one, and never this file over itself (Codex's and Cursor's hooks run
+ *   the installed copy, which is the target).
+ * - Only from this plugin's own files, which the session's hooks run already, so nothing runs that didn't before.
+ * - Only when this copy's runner and hooks are the ones Rhesa published: an older plugin left in a cache, or a copy
+ *   changed on this computer, never replaces what's installed. Unknown sums change nothing. A deploy rolled back
+ *   publishes the older sums, and a Mac whose plugin is that older one follows it back, as its hooks already have.
+ * - The bytes written are the bytes checked. The folders are checked as install checks them.
+ * - Both new copies are written first, beside their targets; then the runner is renamed into place, then the hook. Any
+ *   failure leaves no copy behind and says why; it never throws.
+ * - Files only: the running service takes up the new copy when it's idle (newCopyWaiting), so no run is cut short.
+ *   `pair` and every command run the new one at once.
+ * Returns what it did: 'updated', 'current', or why not.
+ */
+export function refreshInstalled({
+  published,
+  hooksSha,
+  hookBytes,
+  runnerBytes,
+  from = fileURLToPath(import.meta.url),
+  runner = RUNNER_SCRIPT,
+  hook = HOOK_SCRIPT,
+} = {}) {
+  const hex = /^[0-9a-f]{16}$/;
+  if (!hex.test(published?.runner ?? '') || !hex.test(published?.hooks ?? '')) return 'unknown';
+  if (homeRefusal()) return 'refused';
+  if (!existsSync(runner) || resolve(from) === resolve(runner)) return 'not installed';
+  if (!Buffer.isBuffer(hookBytes) || hooksSha !== published.hooks) return 'unpublished';
+  let mine;
+  try {
+    mine = Buffer.isBuffer(runnerBytes) ? runnerBytes : readFileSync(from);
+  } catch {
+    return 'unreadable';
+  }
+  if (sha256(mine).toString('hex').slice(0, 16) !== published.runner) return 'unpublished';
+  const hookThere = existsSync(hook);
+  const same = (bytes, at) => {
+    try {
+      return readFileSync(at).equals(bytes);
+    } catch {
+      return false;
+    }
+  };
+  if (same(mine, runner) && (!hookThere || same(hookBytes, hook))) return 'current';
+  try {
+    checkFolder(dirname(runner));
+    if (hookThere) checkFolder(dirname(hook));
+  } catch {
+    return 'refused';
+  }
+  const runnerTmp = `${runner}.${process.pid}.tmp`;
+  const hookTmp = `${hook}.${process.pid}.tmp`;
+  const tidy = () => {
+    for (const t of [runnerTmp, hookTmp]) rmSync(t, { force: true });
+  };
+  try {
+    tidy();
+    writeFileSync(runnerTmp, mine, { mode: 0o700, flag: 'wx' });
+    if (hookThere) writeFileSync(hookTmp, hookBytes, { mode: 0o700, flag: 'wx' });
+    renameSync(runnerTmp, runner);
+    if (hookThere) renameSync(hookTmp, hook);
+  } catch {
+    try {
+      tidy();
+    } catch {}
+    return 'failed';
+  }
+  log({ event: 'updated', runner: published.runner, hooks: published.hooks });
+  return 'updated';
+}
+
+/**
+ * Whether the service should start again on the copy now installed (refreshInstalled): only when it runs as the login
+ * item or the systemd unit install made (which start it again at once: KeepAlive, Restart=always), never by hand or in a
+ * container (nothing would start it again), only once its own file's 16 differ from the copy it runs, and only while no
+ * run is going, so none is cut short.
+ */
+export function newCopyWaiting({
+  self = SELF,
+  file = fileURLToPath(import.meta.url),
+  platform = process.platform,
+  env = process.env,
+  cgroup = () => readFileSync('/proc/self/cgroup', 'utf8'),
+  // A list it couldn't read is busy ('unreadable'): never an exit on a guess that nothing runs.
+  busy = () => {
+    const seen = sessionsSeen(config());
+    return seen === null ? 'unreadable' : seen.some((x) => x.state === 'working' || x.state === 'blocked');
+  },
+  // The service as installed: only one that leaves the runs it started alone when it exits (AbandonProcessGroup,
+  // KillMode=process) is started again here. An older install's starts again at its next login instead.
+  definition = () => readFileSync(platform === 'darwin' ? plistOf(homedir()) : unitPath(homedir()), 'utf8'),
+} = {}) {
+  if (!self || (env.RHESA_RUNNER_CONTAINER ?? env.MERLE_RUNNER_CONTAINER)) return false;
+  let service = false;
+  try {
+    service =
+      platform === 'darwin'
+        ? env.XPC_SERVICE_NAME === AGENT
+        : platform === 'linux' && cgroup().includes(`/${UNIT}`);
+  } catch {
+    service = false;
+  }
+  if (!service) return false;
+  try {
+    const keeps = platform === 'darwin' ? /<key>AbandonProcessGroup<\/key><true\/>/ : /^KillMode=process$/m;
+    if (!keeps.test(definition())) return false;
+  } catch {
+    return false;
+  }
+  let now;
+  try {
+    now = sha256(readFileSync(file)).toString('hex').slice(0, 16);
+  } catch {
+    return false;
+  }
+  if (now === self) return false;
+  const b = busy();
+  // Said once in the log, so a copy that waits behind a list it can't read never waits unseen.
+  if (b === 'unreadable' && !waitTold) {
+    waitTold = true;
+    log({ event: 'new copy waits', reason: 'claude agents could not be read, so a run may be going' });
+  }
+  return b === false;
+}
+let waitTold = false;
+
+/**
+ * Whether the service as installed would take a run down with it when it exits (a plist without AbandonProcessGroup,
+ * a unit without KillMode=process: an install from before them), so it takes a new copy only at its next login.
+ * False when there is no such service here.
+ */
+export function serviceStale({
+  platform = process.platform,
+  read = (f) => readFileSync(f, 'utf8'),
+  home = homedir(),
+  // Only this computer's own runner has a service to speak of: never a folder of a test's or another Rhesa's.
+  own = same(HOME, REAL_HOME),
+} = {}) {
+  if (!own) return false;
+  let text;
+  try {
+    text = read(platform === 'darwin' ? plistOf(home) : unitPath(home));
+  } catch {
+    return false;
+  }
+  return platform === 'darwin'
+    ? !/<key>AbandonProcessGroup<\/key><true\/>/.test(text)
+    : !/^KillMode=process$/m.test(text);
+}
+/** The one line said when the installed service is from before that (status, and a session's start after an update). */
+export const staleLine = () =>
+  `Run install again to take updates without waiting for your next login: ${me()} install`;
 
 /**
  * Copies this script (and the session hook beside it) into its folder, then sets it to keep running the way this
@@ -4242,14 +4500,7 @@ export function install({
   // Its folder and the two it copies into, private, with nothing above them anyone else can change.
   privateFolder(HOME);
   privateFolder(dirname(to));
-  /** A copy made new beside the target, then renamed over it: never written through a link left at its name. */
-  const put = (from, at) => {
-    if (resolve(from) === resolve(at)) return chmodSync(at, 0o700);
-    const tmp = `${at}.${process.pid}.tmp`;
-    rmSync(tmp, { force: true });
-    writeFileSync(tmp, readFileSync(from), { mode: 0o700, flag: 'wx' });
-    renameSync(tmp, at);
-  };
+  const put = putCopy;
   put(fileURLToPath(import.meta.url), to);
   // The session hook from the same copy of the plugin, so the two always match (it imports this file).
   const hook = join(dirname(fileURLToPath(import.meta.url)), '..', 'hooks', 'session-hook.mjs');
@@ -4277,7 +4528,7 @@ export function install({
 <key>Label</key><string>${AGENT}</string>
 <key>ProgramArguments</key><array><string>${node}</string><string>${to}</string><string>run</string></array>
 <key>EnvironmentVariables</key><dict><key>PATH</key><string>${absolutePath(env.PATH)}</string></dict>
-<key>RunAtLoad</key><true/><key>KeepAlive</key><true/>
+<key>RunAtLoad</key><true/><key>KeepAlive</key><true/><key>AbandonProcessGroup</key><true/>
 <key>StandardErrorPath</key><string>${join(dirname(LOG), 'runner.err')}</string>
 </dict></plist>
 `,
@@ -4333,6 +4584,9 @@ const headless = (flags) => {
 };
 
 async function main(argv) {
+  // Only absolute folders on its PATH, for every command: nothing it starts (a browser, git, gh) is found in a folder a
+  // repo could put a file in.
+  process.env.PATH = absolutePath(process.env.PATH);
   const [cmd, ...rest] = argv;
   // A strong run's PreToolUse hook (runSettings), before anything else is read: exit 2 refuses the edit and its words
   // reach the agent. Anything that goes wrong refuses too, since any other exit lets the edit through.
@@ -4363,7 +4617,7 @@ async function main(argv) {
       // Refused before anything is copied when nobody can type y and no fingerprint was given.
       if (!kept()) headless(flags);
       install({ container: flags.container === true });
-      if (!kept()) await pair(ask, console.log, flags.expect ?? null);
+      if (!kept()) await pair(ask, console.log, flags.expect ?? null, flags.expect ? null : openBrowser);
       return;
     case 'uninstall': {
       uninstallService();
@@ -4376,7 +4630,9 @@ async function main(argv) {
     case 'pair':
       headless(flags);
       // Not paired (a fingerprint that didn't match, or no y): a script running this hears it.
-      if (!(await pair(ask, console.log, flags.expect ?? null))) process.exitCode = 1;
+      // The browser opens on the page only for a person here: with --expect (a server, a container) it's printed.
+      if (!(await pair(ask, console.log, flags.expect ?? null, flags.expect ? null : openBrowser)))
+        process.exitCode = 1;
       return;
     case 'unpair':
       return unpair();
@@ -4411,6 +4667,7 @@ async function main(argv) {
         console.log(
           `  ${r.remote}  ${r.path}  ${r.product}  up to ${r.mode}${r.confirm ? '  asks on this Mac before each run' : ''}`,
         );
+      if (serviceStale()) console.log(staleLine());
       return;
     }
     case 'pause':
@@ -4425,7 +4682,7 @@ async function main(argv) {
       console.log(
         r?.ok
           ? 'Taking jobs again.'
-          : 'Taking jobs again here. Rhesa didn’t answer, so resume it in Settings too.',
+          : 'Taking jobs again here. Rhesa didn’t answer, so press Resume for this machine in Rhesa too: Agents, then Your machines.',
       );
       return;
     }
@@ -4680,7 +4937,7 @@ async function unpair() {
   console.log(
     heard
       ? `Unpaired. ${Here} takes no jobs now.`
-      : `Unpaired here: ${HERE} takes no jobs now. Rhesa didn’t hear it, so its token still works there until you remove it in Rhesa.`,
+      : `Unpaired here: ${HERE} takes no jobs now. Rhesa didn’t hear it, so its token still works there until you remove it in Rhesa: Agents, then Your machines, then Remove.`,
   );
 }
 

@@ -97,7 +97,7 @@ change a setting.
 
 ## Notes from Rhesa to your running sessions
 
-On a Mac paired with Rhesa's runner (in Rhesa, Agents, Pair a machine; [install steps](https://rhesa.app/coding-agents#runner)), the plugin hooks up each Claude Code session in a folder you
+On a Mac paired with Rhesa's runner (its `pair` opens Rhesa with the code filled in; [install steps](https://rhesa.app/coding-agents#runner)), the plugin hooks up each Claude Code session in a folder you
 allowed with the runner's `allow` command (`node "$HOME/Library/Application Support/Merle/runner/merle-runner.mjs" allow . --product <product id>`,
 in the repo's folder; the product id is the first line of the product's page in Rhesa's Settings). On Rhesa's Agents page you then see each
 session's state and send it a note, or Approve its work, and the session picks the note up itself: at the end of its turn, or, if it's idle, a hook waiting in
