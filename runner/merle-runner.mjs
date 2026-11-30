@@ -37,6 +37,7 @@ import {
   watch,
   writeFileSync,
 } from 'node:fs';
+import { createServer } from 'node:http';
 import { homedir, hostname, tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, posix, relative, resolve, sep } from 'node:path';
 import { createInterface } from 'node:readline/promises';
@@ -2017,18 +2018,222 @@ export const expectedFingerprint = (s) => {
  * The page that pairs this computer, its code after the # for the page to fill in (/hookup#code=…), on the Rhesa it
  * talks to; null for a code that isn't the shape Rhesa makes. The page sends nothing until the person presses Pair.
  */
-export const pairLink = (code, origin = MERLE) => {
+export const pairLink = (code, origin = MERLE, port = null) => {
   if (typeof code !== 'string' || !/^[A-HJ-NP-Z2-9]{5}-[A-HJ-NP-Z2-9]{5}$/.test(code)) return null;
   try {
     const u = new URL('/hookup', origin);
     if (u.protocol !== 'https:' && u.protocol !== 'http:') return null;
-    // After the #, so the code never reaches a server's log or a sign-in link: the page reads it in the browser.
-    u.hash = `code=${code}`;
+    // After the #, so the code never reaches a server's log or a sign-in link: the page reads it in the browser. The
+    // loopback's port may ride along: it is no secret, and the proof itself is only ever served, never in the link.
+    u.hash = `code=${code}${Number.isInteger(port) && port > 1023 && port < 65536 ? `&port=${port}` : ''}`;
     return u.href;
   } catch {
     return null;
   }
 };
+
+/** The path the pair page fetches the loopback proof from. */
+export const LOCAL_PATH = '/rhesa-pair';
+/** The path the runner opens the browser at: it moves on to the pair page, so the code is never in a command line. */
+export const GO_PATH = '/go';
+/**
+ * The origin the pair page is served from, as Rhesa's pair start names it, taken only over https (http only when this
+ * runner talks to Rhesa over http, a local one), and only on the very host it talks to or one of Rhesa's own app hosts;
+ * otherwise the origin it talks to.
+ */
+export function pageOriginOf(said, merle = MERLE) {
+  const base = new URL(merle);
+  try {
+    const u = new URL(String(said));
+    const known = PROD_URLS.map((x) => new URL(x).host);
+    const scheme = u.protocol === 'https:' || (u.protocol === 'http:' && base.protocol === 'http:');
+    // Exactly the host it talks to, or one of Rhesa's own app hosts: never a guess at a site from its last labels.
+    const place = u.host === base.host || known.includes(u.host);
+    if (scheme && place && u.origin === `${u.protocol}//${u.host}`) return u.origin;
+  } catch {}
+  return base.origin;
+}
+
+/** A port as the link carries it: four or five digits, above the system's own. */
+export const portOf = (p) => (/^\d{4,5}$/.test(String(p ?? '')) && +p > 1023 && +p < 65536 ? +p : null);
+
+/**
+ * Whose socket asks: the user id and process owning the connecting end of a 127.0.0.1 connection from `peerPort` to
+ * `port`. `null` when that can't be told (no lsof, a timeout, an unusual /proc): the runner then keeps its y. `'other'`
+ * when the look ran and this user owns no such socket: on a Mac, lsof without root sees only this user's sockets, so
+ * finding none means someone else's. Linux reads /proc/net/tcp and tcp6 (`uid`, and the socket's inode, found among
+ * /proc/<pid>/fd as socket:[inode] for its process); a Mac asks lsof (`-Fpun`) by the connection's own name, so the
+ * runner's end of it never answers for the browser's.
+ */
+export function peerOf(
+  peerPort,
+  port,
+  platform = process.platform,
+  read = (f) => readFileSync(f, 'utf8'),
+  run = (cmd, args) =>
+    execFileSync(cmd, args, { encoding: 'utf8', timeout: 3000, stdio: ['ignore', 'pipe', 'ignore'] }),
+  list = (d) => readdirSync(d),
+  link = (f) => readlinkSync(f),
+) {
+  if (platform === 'linux') {
+    try {
+      const hex = (n) => n.toString(16).toUpperCase().padStart(4, '0');
+      const v4 = `0100007F:${hex(peerPort)}`;
+      const v6 = `0000000000000000FFFF00000100007F:${hex(peerPort)}`;
+      for (const f of ['/proc/net/tcp', '/proc/net/tcp6'])
+        for (const line of read(f).split('\n').slice(1)) {
+          const c = line.trim().split(/\s+/);
+          // local, remote, state, …, uid, timeout, inode: the browser's end has the peer port as its own and ours as
+          // the remote.
+          if ((c[1] !== v4 && c[1] !== v6) || !c[2]?.endsWith(`:${hex(port)}`)) continue;
+          if (!/^\d+$/.test(c[7] ?? '') || !/^\d+$/.test(c[9] ?? '')) return null;
+          const want = `socket:[${c[9]}]`;
+          for (const pid of list('/proc').filter((d) => /^\d+$/.test(d))) {
+            let fds = [];
+            try {
+              fds = list(`/proc/${pid}/fd`);
+            } catch {}
+            // One fd closing while it's read (a busy network process) never loses the rest of them.
+            const has = fds.some((fd) => {
+              try {
+                return link(`/proc/${pid}/fd/${fd}`) === want;
+              } catch {
+                return false;
+              }
+            });
+            if (has) return { uid: Number(c[7]), pid: Number(pid) };
+          }
+          // Its process can't be told (another user's, or gone): the y stays.
+          return { uid: Number(c[7]), pid: null };
+        }
+    } catch {}
+    return null;
+  }
+  if (platform === 'darwin') {
+    let out;
+    try {
+      out = run('/usr/sbin/lsof', ['-nP', `-iTCP@127.0.0.1:${peerPort}`, '-sTCP:ESTABLISHED', '-Fpun']);
+    } catch (err) {
+      // lsof exits 1 when part of what it was asked found nothing; what it did find is still read. A timeout or no lsof
+      // can't tell.
+      if (err?.status !== 1) return null;
+      out = err.stdout ?? '';
+    }
+    let pid = null;
+    let uid = null;
+    for (const l of String(out).split('\n')) {
+      if (l.startsWith('p')) pid = Number(l.slice(1));
+      else if (l.startsWith('u')) uid = Number(l.slice(1));
+      else if (l === `n127.0.0.1:${peerPort}->127.0.0.1:${port}` && Number.isInteger(uid))
+        return { uid, pid: Number.isInteger(pid) ? pid : null };
+    }
+    return 'other';
+  }
+  return null;
+}
+
+/**
+ * The loopback proof (docs/runner.md §1, the loopback proof): serves the one-time value Rhesa gave this pairing on
+ * 127.0.0.1 only, at a random port, to one GET whose Host is exactly 127.0.0.1:<port> (no DNS rebinding) and whose Origin
+ * is exactly Rhesa's page origin (`origin`), with that Origin allowed by name and Chrome's private-network preflight
+ * answered. Origin and Host are a browser's word: a program can send any. So each asker is also looked up by its
+ * socket (`peerOf`): only one owned by this very user is answered, and only one asker in all. Anyone else (another user
+ * of this computer, a container on its network) burns the proof: nothing more is served. Where the owner can't be told,
+ * the proof is still served, but `verified()` says so, and the runner keeps its y (the edge's network tick still goes).
+ * Once answered it closes, and after `ms` in any case, open connections too. Resolves null where it can't listen;
+ * pairing then asks for y as before.
+ */
+export function serveLocal(
+  value,
+  origin,
+  ms = 15 * 60_000,
+  listen = createServer,
+  peer = peerOf,
+  goTo = () => null,
+) {
+  return new Promise((done) => {
+    if (typeof value !== 'string' || !/^[a-f0-9]{32}$/.test(value)) return done(null);
+    if (typeof origin !== 'string' || !/^https?:\/\/[a-z0-9.-]+(:\d{1,5})?$/.test(origin)) return done(null);
+    let served = false;
+    let wentTo = false;
+    let burnt = false;
+    let checked = true;
+    const askers = new Set();
+    let port = 0;
+    const close = () => {
+      srv.close();
+      srv.closeAllConnections?.();
+    };
+    const srv = listen((req, res) => {
+      const refuse = (status, headers = {}) => {
+        res.writeHead(status, { 'cache-control': 'no-store', connection: 'close', ...headers });
+        res.end();
+      };
+      // The way in the browser is opened at (GO_PATH): a navigation, so no Origin; the proof itself: Rhesa's page only.
+      const go = req.url === GO_PATH && req.method === 'GET';
+      if (
+        req.headers.host !== `127.0.0.1:${port}` ||
+        (!go && (req.headers.origin !== origin || req.url !== LOCAL_PATH))
+      )
+        return refuse(403);
+      // Burnt already: nothing more is looked up or served, so a flood of askers can't hold the runner up.
+      if (burnt) return refuse(403);
+      // Whose socket this is. Another user, or a second asker: nothing more is served, and the runner keeps its y.
+      const who = peer(req.socket.remotePort, port);
+      const me = typeof process.getuid === 'function' ? process.getuid() : null;
+      if (who === 'other' || (who && me !== null && who.uid !== me)) burnt = true;
+      // An asker whose process can't be told is served, but the runner keeps its y.
+      if (!who || (who !== 'other' && who.pid === null)) checked = false;
+      askers.add(who && who !== 'other' ? `${who.uid}:${who.pid ?? '?'}` : String(who));
+      if (askers.size > 1) burnt = true;
+      if (burnt) {
+        refuse(403);
+        return close();
+      }
+      // The browser this runner opened, by its own socket as above: on to the pair page, the code after the # (so only
+      // this loopback's port was ever in a command line). Once.
+      if (go) {
+        const to = goTo(port);
+        if (wentTo || typeof to !== 'string') return refuse(410);
+        wentTo = true;
+        return refuse(302, { location: to, 'referrer-policy': 'no-referrer' });
+      }
+      const allow = { 'access-control-allow-origin': origin, vary: 'Origin', 'cache-control': 'no-store' };
+      if (req.method === 'OPTIONS')
+        return refuse(204, {
+          ...allow,
+          'access-control-allow-methods': 'GET',
+          'access-control-allow-private-network': 'true',
+          'access-control-max-age': '60',
+        });
+      if (req.method !== 'GET' || served) return refuse(served ? 410 : 405, allow);
+      served = true;
+      res.writeHead(200, { ...allow, 'content-type': 'text/plain', connection: 'close' });
+      // Closed once it's answered, kept-alive sockets too: nothing more is served from here.
+      res.on('finish', close);
+      res.end(value);
+    });
+    const stop = setTimeout(close, ms); // honesty: ends the proof's offer; moves nothing
+    stop.unref?.();
+    srv.on('close', () => clearTimeout(stop));
+    srv.on('error', () => done(null));
+    srv.listen(0, '127.0.0.1', () => {
+      port = srv.address().port;
+      done({
+        port,
+        // Served once, to this user's own socket, with nobody else asking.
+        served: () => served && checked && !burnt,
+        close,
+      });
+    });
+  });
+}
+/**
+ * The y at pairing gives way only when Rhesa says the confirm carried the proof, the person who confirmed is an admin of
+ * one workspace (else the workspace is theirs to read and confirm), and this runner served it itself, as above.
+ */
+export const localPaired = (said, loop) =>
+  said?.local === true && said?.oneWorkspace === true && !!loop?.served();
 
 /** xdg-open's full path in PATH's absolute folders, or null. */
 const xdgOpen = (path, has) => {
@@ -2050,6 +2255,16 @@ const isFile = (f) => {
  * printed. Started on its own (detached, its output ignored, never waited for), so the browser it opens lives on.
  * Only ever pairLink's https or http address, as one argument.
  */
+/** What opens a browser here, or null: never over SSH, never on Linux without a display, nothing on other systems. */
+export const browserCmd = (platform = process.platform, env = process.env, has = isFile) =>
+  env.SSH_CONNECTION || env.SSH_TTY
+    ? null
+    : platform === 'darwin'
+      ? '/usr/bin/open'
+      : platform === 'linux' && (env.DISPLAY || env.WAYLAND_DISPLAY)
+        ? xdgOpen(env.PATH, has)
+        : null;
+
 export function openBrowser(
   url,
   platform = process.platform,
@@ -2057,14 +2272,11 @@ export function openBrowser(
   launch = spawn,
   has = isFile,
 ) {
-  if (!/^https?:\/\//.test(url) || env.SSH_CONNECTION || env.SSH_TTY) return false;
-  // `open` by its own path; xdg-open only from PATH's absolute folders, never one a repo put there.
-  const cmd =
-    platform === 'darwin'
-      ? '/usr/bin/open'
-      : platform === 'linux' && (env.DISPLAY || env.WAYLAND_DISPLAY)
-        ? xdgOpen(env.PATH, has)
-        : null;
+  if (!/^https?:\/\//.test(url)) return false;
+  // `open` by its own path; xdg-open only from PATH's absolute folders, never one a repo put there. The link itself, so
+  // it opens in the browser and nowhere else (a file could open in an editor, or not at all in a sandboxed browser).
+  // Another user who reads it from this command line can't get the proof: their socket is refused, or burns it.
+  const cmd = browserCmd(platform, env, has);
   if (!cmd) return false;
   try {
     const child = launch(cmd, [url], { detached: true, stdio: 'ignore' });
@@ -2083,7 +2295,13 @@ export function openBrowser(
  * their passkey, given before anything is asked (`pair --expect <fingerprint>`). Their passkey signs on their own
  * device, so nothing here needs Touch ID.
  */
-export async function pair(answer = ask, say = console.log, expect = null, browse = null) {
+export async function pair(
+  answer = ask,
+  say = console.log,
+  expect = null,
+  browse = null,
+  canOpen = () => browserCmd() !== null,
+) {
   const want = expect === null || expect === undefined ? null : expectedFingerprint(expect);
   if (expect !== null && expect !== undefined && !want)
     throw Error('That isn’t a passkey’s fingerprint: 32 letters and digits, as Rhesa shows it in fours.');
@@ -2094,10 +2312,35 @@ export async function pair(answer = ask, say = console.log, expect = null, brows
     })
   ).json();
   if (!start.code) throw Error('Rhesa didn’t give a pairing code.');
+  // The loopback proof, only for a page this runner can open itself here: a printed link (SSH, no display, a server)
+  // starts no loopback, since a forwarded port would serve it to another computer's browser, and pairs with y as before.
+  // Served to the page's own origin as Rhesa names it (an old MERLE_URL's host moves pages to the app's).
+  const page = pageOriginOf(start.pageOrigin);
+  const loop =
+    browse && canOpen()
+      ? await serveLocal(start.local, page, undefined, undefined, undefined, (port) =>
+          pairLink(start.code, page, port),
+        )
+      : null;
+  try {
+    return await waitPaired(start, answer, say, want, browse, loop);
+  } finally {
+    loop?.close();
+  }
+}
+
+async function waitPaired(start, answer, say, want, browse, loop) {
   // One line: the page that pairs it, opened in the browser where it can be (`browse`), its code filled in there.
-  const link = pairLink(start.code);
+  let link = pairLink(start.code, MERLE, loop?.port ?? null);
   if (!link) throw Error('Rhesa didn’t give a pairing code.');
-  const opened = !!browse && browse(link) === true;
+  // The browser opens at the loopback, which moves it on to the pair page: only the port is in that command line. The
+  // link printed below stays the way in if that page never shows.
+  const opened = !!browse && browse(loop ? `http://127.0.0.1:${loop.port}${GO_PATH}` : link) === true;
+  // Not opened after all: no loopback, and the link as printed carries no port.
+  if (!opened && loop) {
+    loop.close();
+    link = pairLink(start.code, MERLE);
+  }
   say(
     opened
       ? `\nTo pair ${HERE}, press Pair on the Rhesa page that just opened (this waits 15 minutes): ${link}\n`
@@ -2179,10 +2422,13 @@ export async function pair(answer = ask, say = console.log, expect = null, brows
     say(
       `\nWorkspace: ${printable(r.workspace).slice(0, 80)}\nThe passkey's fingerprint, computed on ${HERE}:\n\n    ${mine}\n`,
     );
+    // Confirmed from a browser on this computer (the loopback proof): said, and no y. Otherwise compared and typed.
+    const here = !want && localPaired(r, loop);
+    if (here) say(`Paired from a browser on ${HERE}, with its passkey: nothing to compare.`);
     if (
       want
         ? want !== mine
-        : (await answer('Does Rhesa show the same fingerprint? Type y to pin it: ')) !== 'y'
+        : !here && (await answer('Does Rhesa show the same fingerprint? Type y to pin it: ')) !== 'y'
     ) {
       say(
         want
