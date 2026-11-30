@@ -2156,6 +2156,9 @@ export function serveLocal(
     if (typeof origin !== 'string' || !/^https?:\/\/[a-z0-9.-]+(:\d{1,5})?$/.test(origin)) return done(null);
     let served = false;
     let wentTo = false;
+    /** Who took /go, and the one other process of theirs the page's fetch may come from. */
+    let wentBy = null;
+    let other = null;
     let burnt = false;
     let checked = true;
     const askers = new Set();
@@ -2184,8 +2187,19 @@ export function serveLocal(
       if (who === 'other' || (who && me !== null && who.uid !== me)) burnt = true;
       // An asker whose process can't be told is served, but the runner keeps its y.
       if (!who || (who !== 'other' && who.pid === null)) checked = false;
-      askers.add(who && who !== 'other' ? `${who.uid}:${who.pid ?? '?'}` : String(who));
-      if (askers.size > 1) burnt = true;
+      const id = who && who !== 'other' ? `${who.uid}:${who.pid ?? '?'}` : String(who);
+      if (!go && wentBy && id !== wentBy.id) {
+        // The page's fetch from another process than the one that took /go: a browser may navigate and fetch from two
+        // (Chrome uses one). The same user's, and only one such: served, but the runner keeps its y. Anyone else burns it.
+        if (who && who !== 'other' && who.uid === wentBy.uid && (!other || other === id)) {
+          other = id;
+          checked = false;
+        } else burnt = true;
+      } else {
+        askers.add(id);
+        if (askers.size > 1) burnt = true;
+        if (go && !burnt && who && who !== 'other') wentBy = { id, uid: who.uid };
+      }
       if (burnt) {
         refuse(403);
         return close();
