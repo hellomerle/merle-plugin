@@ -6,18 +6,13 @@ Adds [Rhesa](https://rhesa.app)'s feedback button to your app, and gives your co
 
 You need a Rhesa product. [Sign in](https://app.rhesa.app/signin), add one, and Setup shows its id.
 
-In Claude Code:
-
-```
-/plugin marketplace add hellomerle/merle-plugin
-/plugin install merle@merle
-```
-
-The second line opens a panel where you choose where to install it. From a shell, this does both in one step:
+Your coding agent installs it when it connects to Rhesa (https://rhesa.app/agents.md). By hand, in a terminal:
 
 ```sh
 claude plugin install merle --marketplace hellomerle/merle-plugin
 ```
+
+It adds the marketplace and installs the plugin in one step. New Claude Code sessions load it.
 
 ## Update
 
