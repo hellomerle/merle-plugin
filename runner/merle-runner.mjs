@@ -2501,6 +2501,12 @@ async function allow(path, flags) {
   // runner checks that signature before it runs anything (refusal). `--confirm` adds the dialog; allowing a folder
   // again keeps what it had unless a flag says otherwise. `--no-confirm` is the default, still taken.
   const was = c.repos.find((r) => realOf(r.path) === full);
+  // A folder allowed for one product stays that product's until the person says otherwise (--replace): setup's agent
+  // allows its own folder for its own product, never over another's.
+  if (was && was.product !== product && flags.replace !== true)
+    throw Error(
+      `${full} is allowed for ${was.product}. To allow it for ${product} instead: ${me()} allow ${shellWord(full)} --product ${product} --replace`,
+    );
   const confirm = flags.confirm ?? was?.confirm === true;
   c.repos = [
     ...c.repos.filter((r) => realOf(r.path) !== full),
@@ -4869,6 +4875,7 @@ async function main(argv) {
     if (rest[i] === '--confirm') flags.confirm = true;
     else if (rest[i] === '--no-confirm') flags.confirm = false;
     else if (rest[i] === '--container') flags.container = true;
+    else if (rest[i] === '--replace') flags.replace = true;
     else if (rest[i]?.startsWith('--')) flags[rest[i].slice(2)] = rest[++i];
     else args.push(rest[i]);
   const c = config();
